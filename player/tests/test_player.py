@@ -358,6 +358,7 @@ def test_authority_refusal_stops_but_busy_or_unavailable_host_keeps_cached_show(
 
 def test_a_long_download_checks_in_with_its_progress(tmp_path, monkeypatch):
     class Reply:
+        status = 200
         headers = {"Content-Length": str(3 * 262144)}
         def __init__(self): self.chunks = [b"a" * 262144] * 3
         def read(self, _size): return self.chunks.pop(0) if self.chunks else b""
@@ -439,3 +440,23 @@ def test_the_native_menu_words_its_status_like_the_browser_menu():
     lines = player.menu_lines({"online": True, "server": "aetherstudio.local", "show": "Halloween projection", "revision": 3,
                                "address": "10.25.0.58", "temperature_c": 50, "player_version": "abc123"}).split("\n")
     assert lines == ["● Connected to aetherstudio.local", "Show: Halloween projection · revision 3", "Address 10.25.0.58 · 50 °C · player abc123"]
+
+
+
+def test_a_dropped_download_resumes_where_it_stopped(tmp_path):
+    class Rest:
+        status = 206
+        headers = {"Content-Length": "4"}
+        def __init__(self): self.chunks = [b"rest"]
+        def read(self, _size): return self.chunks.pop(0) if self.chunks else b""
+    part = tmp_path / "baked.mp4.part"
+    part.write_bytes(b"first-")
+    assert player._stream({}, Rest(), part) == b""
+    assert part.read_bytes() == b"first-rest"
+
+
+def test_a_stalled_download_says_it_is_waiting(monkeypatch):
+    monkeypatch.setattr(player, "DOWNLOAD", {"name": "baked.mp4", "done": 1048576, "total": 2097152, "at": 0.0, "started": 0.0, "start_done": 0})
+    monkeypatch.setattr(player.time, "monotonic", lambda: 60.0)
+    status = player.download_status()
+    assert status["stalled"] is True and status["done_mb"] == 1.0 and status["total_mb"] == 2.0

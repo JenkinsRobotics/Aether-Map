@@ -29,8 +29,9 @@ export async function recordBake(show: MapShow, sceneID: string, box: { width: n
     throw new Error('Baking needs Chrome: open Aether Map in Chrome on this computer to bake. Safari and Firefox cannot record one part of a page.');
   const program = bakeShow(show, sceneID), size = bakeSize(sceneSize(show, scene), box);
   const durationS = Math.max(timelineDuration(program), 1 / BAKE_FPS), total = Math.max(1, Math.round(durationS * BAKE_FPS));
+  // Small enough for a slow player's network: about 2 Mbit/s at 720p, 6 at 1080p.
   const codec = size.width * size.height <= 1280 * 720 ? 'avc1.4d401f' : 'avc1.4d4028';
-  const config: VideoEncoderConfig = { codec, width: size.width, height: size.height, bitrate: size.width * size.height * BAKE_FPS * 0.15, framerate: BAKE_FPS, avc: { format: 'avc' } };
+  const config: VideoEncoderConfig = { codec, width: size.width, height: size.height, bitrate: size.width * size.height * BAKE_FPS * (size.width * size.height <= 1280 * 720 ? 0.07 : 0.1), framerate: BAKE_FPS, avc: { format: 'avc' } };
   if (!(await VideoEncoder.isConfigSupported(config)).supported) throw new Error(`This browser cannot encode ${size.width} × ${size.height} video.`);
 
   const session = `bake-${crypto.randomUUID()}`, channel = new BroadcastChannel(outputChannel(session));

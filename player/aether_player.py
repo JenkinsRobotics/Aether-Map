@@ -114,19 +114,24 @@ def save_config(config: dict) -> None:
 
 
 # A large download in progress: reported in status, so a slow Pi reads as busy, not gone.
-DOWNLOAD = {"name": "", "done": 0, "total": 0}
+DOWNLOAD = {"name": "", "done": 0, "total": 0, "at": 0.0, "started": 0.0, "start_done": 0}
+STALLED_SECONDS = 20
 HEARTBEAT_SECONDS = 15
 
 
 def _stream(config: dict, reply, target: Path) -> bytes:
-    """Write a reply to `target` in pieces, checking in while it runs."""
-    DOWNLOAD.update(name=target.name.removesuffix(".part"), done=0, total=int(reply.headers.get("Content-Length") or 0))
+    """Write a reply to `target` in pieces, checking in while it runs. A 206
+    reply continues a partial file, so a dropped download resumes, not restarts."""
+    resumed = target.stat().st_size if reply.status == 206 and target.is_file() else 0
+    DOWNLOAD.update(name=target.name.removesuffix(".part"), done=resumed, total=resumed + int(reply.headers.get("Content-Length") or 0), at=time.monotonic(),
+                    started=time.monotonic(), start_done=resumed)
     beat = time.monotonic()
     try:
-        with target.open("wb") as out:
+        with target.open("ab" if resumed else "wb") as out:
             while chunk := reply.read(256 * 1024):
                 out.write(chunk)
                 DOWNLOAD["done"] += len(chunk)
+                DOWNLOAD["at"] = time.monotonic()
                 if time.monotonic() - beat > HEARTBEAT_SECONDS:
                     beat = time.monotonic()
                     _post_status(config)
@@ -147,6 +152,9 @@ def request(config: dict, path: str, *, data: bytes | None = None, timeout: int 
         headers["Content-Type"] = "application/json"
     if auth and config.get("token"):
         headers["Authorization"] = "Bearer " + config["token"]
+    if stream_to is not None and stream_to.is_file() and stream_to.stat().st_size:
+        # Ask for the rest; a host without ranges answers 200 and the file restarts.
+        headers["Range"] = f"bytes={stream_to.stat().st_size}-"
     call = urllib.request.Request(
         config["server_url"] + path,
         data=data,
@@ -739,6 +747,8 @@ def download_status() -> dict | None:
     if DOWNLOAD["name"] == "player update":
         return {"name": "player update", "kind": "player", "done": DOWNLOAD["done"], "total": DOWNLOAD["total"]}
     return {"name": DOWNLOAD["name"], "kind": "renderer" if DOWNLOAD["name"].endswith("-app.zip") else "media",
+            "stalled": time.monotonic() - DOWNLOAD["at"] > STALLED_SECONDS,
+            "mb_per_s": round((DOWNLOAD["done"] - DOWNLOAD["start_done"]) / 1048576 / max(1.0, time.monotonic() - DOWNLOAD["started"]), 2),
             "done_mb": round(DOWNLOAD["done"] / 1048576, 1),
             "total_mb": round(DOWNLOAD["total"] / 1048576, 1) if DOWNLOAD["total"] else None}
 
@@ -1122,7 +1132,7 @@ const dl=s.menu&&s.menu.download,box=$('download');
 if(box){box.hidden=!dl;if(dl&&dl.kind==='player'){$('download-title').textContent='Updating the player';$('download-fill').style.width=Math.round(dl.done/dl.total*100)+'%';
   $('download-detail').textContent='File '+(dl.done+1)+' of '+dl.total;}else if(dl){$('download-title').textContent='Downloading a new show';const pct=dl.total_mb?Math.min(100,Math.round(dl.done_mb/dl.total_mb*100)):null;
   $('download-fill').style.width=(pct??25)+'%';
-  $('download-detail').textContent=(dl.kind==='renderer'?'Show player':'Video')+' \u00b7 '+dl.done_mb+(dl.total_mb?' of '+dl.total_mb:'')+' MB'+(pct!=null?' \u00b7 '+pct+'%':'');}}
+  $('download-detail').textContent=(dl.kind==='renderer'?'Show player':'Video')+' \u00b7 '+dl.done_mb+(dl.total_mb?' of '+dl.total_mb:'')+' MB'+(pct!=null?' \u00b7 '+pct+'%':'')+(dl.stalled?' \u00b7 waiting for the network':' \u00b7 '+dl.mb_per_s+' MB/s');}}
 if($('menu-name'))$('menu-name').textContent=s.name||'';
 if(step!=='done'){
   document.querySelector('h1').textContent=SAY[step][0];
@@ -1690,8 +1700,11 @@ class NativeKiosk:
 
     def draw(self, screen: str):
         status, menu = self.status, self.status.get("menu") or {}
-        key = (screen, json.dumps(menu, sort_keys=True), json.dumps(status.get("native"), sort_keys=True), json.dumps(status.get("setup"), sort_keys=True))
+        # Only what changes the layout redraws; numbers and the bar update in place, so nothing flashes.
+        steady = {k: v for k, v in menu.items() if k not in ("download", "contact_age_s", "temperature_c", "render", "updated_age_s")}
+        key = (screen, json.dumps(steady, sort_keys=True), bool(menu.get("download")), json.dumps(status.get("native"), sort_keys=True), json.dumps(status.get("setup"), sort_keys=True))
         if key == self.screen:
+            self.refresh(menu)
             return
         self.screen = key
         self.clear()
@@ -1712,7 +1725,7 @@ class NativeKiosk:
                 if status.get("code"):
                     self.label(status["code"], .12, pady=(10, 0))
             return
-        self.label(menu_lines(menu), .03, "#d6deea", pady=(0, 18))
+        self.status_label = self.label(menu_lines(menu), .03, "#d6deea", pady=(0, 18))
         download = menu.get("download")
         if download:
             self.progress(download)
@@ -1738,14 +1751,28 @@ class NativeKiosk:
 
     def progress(self, download: dict):
         player = download.get("kind") == "player"
-        done, total = (download.get("done", 0), download.get("total")) if player else (download.get("done_mb") or 0, download.get("total_mb"))
         self.label("Updating the player" if player else "Downloading a new show", .04, pady=(0, 8))
-        width = int(self.root.winfo_screenwidth() * .7)
-        bar = self.tk.Canvas(self.frame, width=width, height=18, bg="#2a3142", highlightthickness=0)
-        bar.pack(anchor="w")
-        bar.create_rectangle(0, 0, int(width * min(1, done / total)) if total else width // 4, 18, fill="#1f6feb", width=0)
-        detail = f"File {done + 1} of {total}" if player else f"{'Show player' if download.get('kind') == 'renderer' else 'Video'} · {done}{f' of {total}' if total else ''} MB"
-        self.label(detail, .028, "#c9d2e0", pady=(8, 16))
+        self.bar_width = int(self.root.winfo_screenwidth() * .7)
+        self.bar = self.tk.Canvas(self.frame, width=self.bar_width, height=18, bg="#2a3142", highlightthickness=0)
+        self.bar.pack(anchor="w")
+        self.bar_fill = self.bar.create_rectangle(0, 0, 0, 18, fill="#1f6feb", width=0)
+        self.bar_label = self.label("", .028, "#c9d2e0", pady=(8, 16))
+        self.update_progress(download)
+
+    def update_progress(self, download: dict):
+        player = download.get("kind") == "player"
+        done, total = (download.get("done", 0), download.get("total")) if player else (download.get("done_mb") or 0, download.get("total_mb"))
+        self.bar.coords(self.bar_fill, 0, 0, int(self.bar_width * min(1, done / total)) if total else self.bar_width // 4, 18)
+        speed = "" if player else (" · waiting for the network" if download.get("stalled") else f" · {download.get('mb_per_s', 0)} MB/s")
+        self.bar_label.configure(text=f"File {done + 1} of {total}" if player
+                                 else f"{'Show player' if download.get('kind') == 'renderer' else 'Video'} · {done}{f' of {total}' if total else ''} MB{speed}")
+
+    def refresh(self, menu: dict):
+        """Same screen, new numbers: change the text and bar without rebuilding."""
+        if getattr(self, "status_label", None) and self.status_label.winfo_exists():
+            self.status_label.configure(text=menu_lines(menu))
+        if menu.get("download") and getattr(self, "bar", None) and self.bar.winfo_exists():
+            self.update_progress(menu["download"])
 
     def act(self, action: str):
         if action == "play":
