@@ -64,15 +64,15 @@ it('tells the operator whether a player will play a bake', () => {
   expect(deploymentReadiness(baked, 'pi').notes.join()).toMatch(/baked video/i);
 });
 
-it('drops a stale bake and its video when the show is normalized, keeping fresh ones', async () => {
-  const { dropStaleBakes } = await import('./bake');
+it('keeps a stale bake and its video, marked stale, so a player still plays the newest one', async () => {
+  const { markStaleBakes } = await import('./bake');
   const show = normalizeDocument(emptyShow()), scene = show.scenes[0];
   const baked = normalizeDocument(withBake(show, scene.id, video, bakeKey(show, scene)));
-  expect(baked.scenes[0].bake?.mediaId).toBe('mbake');
-  const edited = normalizeDocument({ ...baked, scenes: baked.scenes.map(s => ({ ...s, durationS: s.durationS + 5 })) });
-  expect(edited.scenes[0].bake).toBeUndefined();
-  expect(edited.media.some(m => m.id === 'mbake')).toBe(false);
-  expect(dropStaleBakes(baked)).toBe(baked);
+  expect(baked.scenes[0].bake).toEqual({ mediaId: 'mbake', key: bakeKey(baked, baked.scenes[0]) });
+  const edited = parseShow(serializeShow(normalizeDocument({ ...baked, scenes: baked.scenes.map(s => ({ ...s, durationS: s.durationS + 5 })) })));
+  expect(edited.scenes[0].bake).toMatchObject({ mediaId: 'mbake', stale: true });
+  expect(edited.media.some(m => m.id === 'mbake')).toBe(true);
+  expect(markStaleBakes(baked)).toBe(baked);
 });
 
 it('tells the operator a native player needs a bake', () => {

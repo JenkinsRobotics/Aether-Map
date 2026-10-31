@@ -17536,7 +17536,8 @@ function readScene(raw) {
 		...isHotkey(raw.hotkey) ? { hotkey: raw.hotkey } : {},
 		...isRecord(raw.bake) && typeof raw.bake.mediaId === "string" && typeof raw.bake.key === "string" ? { bake: {
 			mediaId: raw.bake.mediaId,
-			key: raw.bake.key
+			key: raw.bake.key,
+			...raw.bake.stale === true ? { stale: true } : {}
 		} } : {},
 		...isRecord(raw.artboard) ? { artboard: {
 			widthPx: Math.max(1, Math.min(32768, Math.round(positive(raw.artboard.widthPx, DEFAULT_OUTPUT.width)))),
@@ -18186,23 +18187,34 @@ function bakeKey(show, scene) {
 	for (let i = 0; i < text.length; i++) hash = hash * 33 + text.charCodeAt(i) >>> 0;
 	return `${text.length.toString(36)}-${hash.toString(36)}`;
 }
-/** A bake that no longer matches its scene is dropped with its video, so a
-* player that only plays bakes (a native Pi) never shows an outdated mapping. */
-function dropStaleBakes(show) {
-	const stale = show.scenes.filter((s) => s.bake && s.bake.key !== bakeKey(show, s));
-	if (!stale.length) return show;
-	const gone = new Set(stale.map((s) => s.bake.mediaId));
-	return {
+/** A bake that no longer matches its scene stays, marked stale: a player that
+* only plays bakes keeps playing the newest video it has, and says it is older. */
+function markStaleBakes(show) {
+	let changed = false;
+	const scenes = show.scenes.map((scene) => {
+		if (!scene.bake) return scene;
+		const stale = scene.bake.key !== bakeKey(show, scene);
+		if (!!scene.bake.stale === stale) return scene;
+		changed = true;
+		const { stale: _old, ...bake } = scene.bake;
+		return {
+			...scene,
+			bake: stale ? {
+				...bake,
+				stale: true
+			} : bake
+		};
+	});
+	return changed ? {
 		...show,
-		media: show.media.filter((m) => !gone.has(m.id)),
-		scenes: show.scenes.map((s) => stale.includes(s) ? (({ bake: _bake, ...rest }) => rest)(s) : s)
-	};
+		scenes
+	} : show;
 }
 //#endregion
 //#region src/normalize-document.ts
 /** One document upgrade path for editor opening, edits and saved-file agents. */
 function normalizeDocument(show) {
-	return dropStaleBakes(fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))))));
+	return markStaleBakes(fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))))));
 }
 //#endregion
 //#region service/aether_map_service/automation-commands.json

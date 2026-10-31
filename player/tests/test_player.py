@@ -398,7 +398,13 @@ def _deployed(tmp_path, bake=True):
 
 
 def test_the_native_kiosk_plays_this_players_baked_scene(tmp_path):
-    assert player.kiosk_playback(_deployed(tmp_path), "pi") == {"video": str(tmp_path / "release" / "media" / "baked.mp4"), "loop": True, "reason": ""}
+    assert player.kiosk_playback(_deployed(tmp_path), "pi") == {"video": str(tmp_path / "release" / "media" / "baked.mp4"), "loop": True, "reason": "", "note": ""}
+    # An outdated bake still plays, and says so.
+    stale = _deployed(tmp_path / "s")
+    layout = json.loads((stale / "layout.json").read_text()); layout["scenes"][0]["bake"]["stale"] = True
+    (stale / "layout.json").write_text(json.dumps(layout))
+    playing = player.kiosk_playback(stale, "pi")
+    assert playing["video"].endswith("baked.mp4") and "older than the show" in playing["note"]
     unbaked = player.kiosk_playback(_deployed(tmp_path / "b", bake=False), "pi")
     assert unbaked["video"] is None and "Bake video" in unbaked["reason"]
     assert player.kiosk_playback(tmp_path / "nothing", "pi")["reason"].startswith("No show")

@@ -6,7 +6,9 @@ import type { ResolvedSurface } from './playback';
  * so a player only has to play a file. Live sources are left out of the bake
  * and drawn over it on demand.
  */
-export interface SceneBake { mediaId: string; key: string }
+export interface SceneBake { mediaId: string; key: string;
+  /** The scene changed after this bake: players still play it, and say so. */
+  stale?: boolean }
 
 /** Sources that only exist at playback time, so no video can hold them. */
 export function liveOnly(source: Surface['source']): boolean {
@@ -33,14 +35,19 @@ export function freshBake(show: MapShow, scene: Scene): MediaRef | null {
   return show.media.find(m => m.id === scene.bake!.mediaId) ?? null;
 }
 
-/** A bake that no longer matches its scene is dropped with its video, so a
- * player that only plays bakes (a native Pi) never shows an outdated mapping. */
-export function dropStaleBakes(show: MapShow): MapShow {
-  const stale = show.scenes.filter(s => s.bake && s.bake.key !== bakeKey(show, s));
-  if (!stale.length) return show;
-  const gone = new Set(stale.map(s => s.bake!.mediaId));
-  return { ...show, media: show.media.filter(m => !gone.has(m.id)),
-    scenes: show.scenes.map(s => stale.includes(s) ? (({ bake: _bake, ...rest }) => rest)(s) : s) };
+/** A bake that no longer matches its scene stays, marked stale: a player that
+ * only plays bakes keeps playing the newest video it has, and says it is older. */
+export function markStaleBakes(show: MapShow): MapShow {
+  let changed = false;
+  const scenes = show.scenes.map(scene => {
+    if (!scene.bake) return scene;
+    const stale = scene.bake.key !== bakeKey(show, scene);
+    if (!!scene.bake.stale === stale) return scene;
+    changed = true;
+    const { stale: _old, ...bake } = scene.bake;
+    return { ...scene, bake: stale ? { ...bake, stale: true } : bake };
+  });
+  return changed ? { ...show, scenes } : show;
 }
 
 /** The show a bake renders: the scene on its own, uncropped, unmixed and on

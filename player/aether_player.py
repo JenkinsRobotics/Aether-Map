@@ -1522,7 +1522,9 @@ def kiosk_playback(root: Path, device_id: str) -> dict:
     if not path or not path.is_file():
         return {"video": None, "reason": f"{scene.get('name') or 'This scene'} is not baked. In Aether Map, open the show in Chrome and press Bake video."}
     mode = (layout.get("playback") or {}).get("mode", "loop")
-    return {"video": str(path), "loop": mode != "once", "reason": ""}
+    # An outdated bake still plays: the newest picture the player has beats a black wall.
+    note = "The baked video is older than the show. Bake again in Aether Map to update it." if bake.get("stale") else ""
+    return {"video": str(path), "loop": mode != "once", "reason": "", "note": note}
 
 
 def vlc_argv(video: str, loop: bool, mute: bool) -> list[str]:
@@ -1731,6 +1733,8 @@ class NativeKiosk:
             self.progress(download)
         if screen == "message":
             self.label((status.get("native") or {}).get("reason") or "Waiting for a show.", .036, "#ffd28a", pady=(0, 16))
+        elif (status.get("native") or {}).get("note"):
+            self.label(status["native"]["note"], .03, "#ffd28a", pady=(0, 12))
         grid = self.tk.Frame(self.frame, bg="black")
         grid.pack(fill="both", expand=True)
         for index, (icon, text, action) in enumerate(self.TILES):
