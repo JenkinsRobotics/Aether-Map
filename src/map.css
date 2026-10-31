@@ -1627,22 +1627,8 @@
    ponytail: drop this once Aether-UI clears --aui-studio-aux-extend itself. */
 .aui-shell[data-design="studio"]:not(:has(.aui-shell-bottom > *)) .aui-studio-aux-sidebar { height: 100%; }
 
-/* Media panel: the Comments widget's frame and tabs; the pool page is the
-   shared Files browser (CAD) without its own outer padding. */
-.map-media { height: 100%; box-sizing: border-box; }
-/* The right sidebar wraps panels in an auto-height inspector; let the pool fill it. */
-.aui-inspector:has(> .map-media) { height: 100%; }
-.map-media > .aui-tab-browser { flex: 1; height: auto; padding: 0; }
-.map-media-browse { flex: 1; min-height: 0; overflow: auto; }
 .map-project-pool .aui-tab-browser-head > .aui-text-field-wrap, .map-project-pool .aui-tab-browser-head > .aui-text-field { flex: 1; min-width: 0; }
-/* CAD's Files panel (CADFilesPanel.css): review-style tabs over This show | Drive. */
-.map-files-panel { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-.map-files-panel-heading { margin: 4px 8px 14px; }
-/* The Files header's action is adding media; panel notifications live elsewhere. */
-.map-files-panel-heading .aui-panel-notifications-button { display: none; }
-.map-files-panel-scopes { margin: 0 8px; }
-.map-files-panel-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.map-files-panel-content > * { flex: 1; min-height: 0; }
+/* The Files panel frame is Aether UI's FilesPanel; only Map's Drive list is styled here. */
 .map-drive-browser > .aui-select-field { margin: 0 12px; }
 .map-drive-browser .aui-tab-browser-path { flex-wrap: wrap; }
 .map-drive-browser .aui-tab-browser-path > span { display: flex; align-items: center; min-width: 0; }

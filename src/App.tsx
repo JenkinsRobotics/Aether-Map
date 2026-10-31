@@ -1220,9 +1220,9 @@ export default function App() {
               edit(current => withBake(current, scene.id, media, key));
             }
   };
-  // Files › This show: the whole document's contents (CAD's design contents).
+  // Files › Media pool: the whole document's contents (CAD's design contents).
+  // Browsing for new media is the visual gallery's job, not the Files panel's.
   const filesPool = <ProjectMediaPool {...poolProps} rootLabel={file?.name ?? 'Untitled show'}
-      browse={<AssetBrowser targetLayer={null} destination="pool" onChooseFile={() => openMediaPicker({ kind: 'pool' }, 'image/*,video/*,audio/*')} onImport={importAsset} />}
       documents={{ entries: documentEntries, activeID: activeEntryID, onOpen: openEntry, onCreate: createEntry,
         onRename: (entry, name) => { const id = entry.id.slice(entry.id.indexOf(':') + 1);
           edit(s => entry.kind === 'show' ? { ...s, shows: s.shows?.map(p => p.id === id ? { ...p, name } : p) } : { ...s, timelines: s.timelines?.map(t => t.id === id ? { ...t, name } : t) }); } }} />;
@@ -1564,7 +1564,7 @@ export default function App() {
       ], { features: mode === 'show' ? 'show-outputs' : "layers", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-map.history-tab", history: <MapHistoryPanel history={document_} writable={file?.writable !== false}/> }).filter(panel=>panel.id!=="part-manager" && panel.id!=="tasks" && !(mode === 'show' && panel.id === "layers"))
         .map(panel=>["create-version","notes","reminders"].includes(panel.id)?{...panel,inToolbar:false}:panel)
         .concat([
-          {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection} onAdd={() => poolProps.onImport()} onFiles={poolProps.onFiles}>{filesPool}</MapFilesPanel>},
+          {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection} onFiles={poolProps.onFiles}>{filesPool}</MapFilesPanel>},
         ]), [
         {
           id: "properties",

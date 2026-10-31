@@ -6,6 +6,7 @@ import { emptyShow, type MapShow } from '../document';
 import { createClip } from '../compound-clips';
 import { addPoolAsset } from '../media-pool';
 import { addBin } from '../media-bins';
+import { FilesPanel } from '@aether/ui';
 import { ProjectMediaPool } from './ProjectMediaPool';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -73,19 +74,17 @@ it('a clip opens in Content on double-click and from its menu; an asset duplicat
   expect(items().getByRole('button', { name: /^Red copy/ })).toBeTruthy();
 });
 
-it('has the Comments widget tabs: Media pool, and Browse for what can be imported', () => {
+it("gives the Files panel header its full create and import list (Browse lives in the gallery)", () => {
   const a = actions();
-  const Browse = () => <p>Online library</p>;
-  const { container } = render(<ProjectMediaPool show={start()} urls={{}} edit={() => {}} {...a} browse={<Browse />} />);
-  const tabs = screen.getByRole('radiogroup', { name: 'Media tabs' });
-  expect(container.querySelector('.ps-review-conversation-tabs')).toBe(tabs);
-  expect(screen.getByRole('region', { name: 'Media pool' })).toBeTruthy();
-  expect(screen.queryByText('Online library')).toBeNull();
-  fireEvent.click(within(tabs).getByRole('radio', { name: /Browse/ }));
-  expect(screen.getByText('Online library')).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Media pool' })).toBeNull();
+  render(<FilesPanel local={{ label: 'Media pool', icon: null, content: <ProjectMediaPool show={start()} urls={{}} edit={() => {}} {...a} /> }} drive={null} />);
+  expect(screen.queryByRole('radiogroup', { name: 'Media tabs' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Add to Files' }));
+  const header = screen.getAllByRole('menuitem').map(item => item.textContent?.trim());
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add to the media pool' }));
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent?.trim())).toEqual(header);
+  expect(header).toContain('Import media…');
 });
-
 
 it('media and bin row menus match their ellipsis, preserve native text and run keyboard commands', () => {
   render(<Host a={actions()}/>);

@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
-import { AetherIcon, ListToolMenu, Menu, MenuButton, SegmentedControl, TextField, type MenuItem } from '@aether/ui';
+import { AetherIcon, ListToolMenu, Menu, MenuButton, TextField, useFilesPanelActions, type MenuItem } from '@aether/ui';
 import type { MapShow } from '../document';
 import { projectClips } from '../compound-clips';
 import { POOL_DRAG_TYPE, poolUses, removePoolAsset, visualSource } from '../media-pool';
@@ -23,7 +23,7 @@ const keep = (key: string, value: string) => { try { localStorage.setItem(key, v
  * thumbnails. The gallery is where new things come from; this is what you have.
  */
 // ponytail: borrows the shared Files browser's classes (aui-tab-browser*) so both side panels look alike.
-export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewClip, onImport, onFiles, onGallery, onRemoveClip, add, cleanup, browse, documents, rootLabel = 'Master' }: {
+export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewClip, onImport, onFiles, onGallery, onRemoveClip, add, cleanup, documents, rootLabel = 'Master' }: {
   show: MapShow; urls: Record<string, string>; edit: (change: (show: MapShow) => MapShow) => void;
   /** A single pick: an asset shows its properties; a clip is picked to place. */
   onPick: (ref: PoolRef) => void; onOpenClip: (id: string) => void;
@@ -34,15 +34,12 @@ export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewCl
   add?: { label: string; run: (assetID: string) => void };
   /** Deletes stored files no saved show uses (hosted); ready once saved. */
   cleanup?: { ready: boolean; run: () => void };
-  /** The Browse tab: what can be imported (online library, own files). */
-  browse?: ReactNode;
   /** The Files panel's "This show": the document's Shows and Scenes head the
    * pool (CAD's design contents), and "+" creates them too. */
   documents?: { entries: readonly DocumentEntry[]; activeID?: string; onOpen: (entry: DocumentEntry) => void;
     onCreate: (kind: 'scene' | 'show') => void; onRename: (entry: DocumentEntry, name: string) => void };
   rootLabel?: string;
 }) {
-  const [tab, setTab] = useState<'pool' | 'browse'>('pool');
   const [view, setView] = useState<View>(() => read('aether-map.media-pool.view', 'list', ['list', 'gallery']));
   const [sort, setSort] = useState<Sort>(() => read('aether-map.media-pool.sort', 'added', ['added', 'name', 'type']));
   const [bin, setBin] = useState<string | null>(null);
@@ -204,7 +201,9 @@ export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewCl
       event.preventDefault(); if (files.length) onFiles(files);
     },
   } : {};
-  const pool = <section {...fromComputer} className="aui-tab-browser map-project-pool" data-view={view} aria-label="Media pool"
+  // The Files panel header's "+" lists the same create/import actions.
+  useFilesPanelActions({ items: createItems, onSelect: action => run(null, action) });
+  return <section {...fromComputer} className="aui-tab-browser map-project-pool" data-view={view} aria-label="Media pool"
     onKeyDown={event => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !(event.target instanceof Element)
         || !event.target.matches('.aui-tab-browser-row')) return;
@@ -258,12 +257,5 @@ export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewCl
     <Menu className="aui-collection-popup" open={Boolean(context)} anchor={context} applicationCommands={false} ariaLabel="Media pool options"
       items={context?.key ? itemMenu(context.key) : [...createItems, ...viewItems]}
       onSelect={action => { if (context) run(context.key, action); }} onClose={() => setContext(null)} />
-  </section>;
-  if (!browse) return pool;
-  // The Comments widget's header: the same control, the same full-width tabs.
-  return <section className="ps-review-conversation map-media" aria-label="Media">
-    <SegmentedControl className="ps-review-conversation-tabs" ariaLabel="Media tabs" value={tab} onChange={value => setTab(value as 'pool' | 'browse')}
-      options={[{ id: 'pool', label: 'Media pool', icon: <AetherIcon name="collection-folder" /> }, { id: 'browse', label: 'Browse', icon: <AetherIcon name="search" /> }]} />
-    {tab === 'pool' ? pool : <div className="map-media-browse">{browse}</div>}
   </section>;
 }
