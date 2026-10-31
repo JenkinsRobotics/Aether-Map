@@ -88,10 +88,9 @@ const openDocumentControls = () => {
   if (files && files.getAttribute("aria-pressed") !== "true") fireEvent.click(files);
   fireEvent.click(screen.getAllByRole("button", { name: "Document controls" })[0]);
 };
-/** Opens the Media pool from the right sidebar tabs and returns its items. */
+/** Opens the media pool in the left Files panel (This show) and returns its items. */
 const openPool = () => {
-  const button = within(screen.getByRole("toolbar", { name: "Right sidebar tabs" })).getByRole("button", { name: "Media pool" });
-  if (button.getAttribute("aria-pressed") !== "true" && button.getAttribute("aria-selected") !== "true") fireEvent.click(button);
+  if (!screen.queryByRole("list", { name: "Media pool items" })) fireEvent.click(screen.getAllByRole("button", { name: "Files" })[0]);
   return within(screen.getByRole("list", { name: "Media pool items" }));
 };
 const documentCommand = (name: string) => {
@@ -451,9 +450,9 @@ describe("Aether Map", () => {
     changeWorkspace('Scene');
     expect(screen.getByRole('region', { name: 'Simple visualization workspace' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Advanced editor' }));
-    expect(present('Surface 1')).toBe(true);
     openPool();
     expect(screen.getByRole('region', { name: 'Media pool' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Files' })[0]);
     changeWorkspace('Mapping');
     expect(present('Surface 1')).toBe(true);
   });

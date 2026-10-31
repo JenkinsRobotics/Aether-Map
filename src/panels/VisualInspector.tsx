@@ -76,6 +76,19 @@ export function VisualInspector({ show, visual, timelines = false, placementFram
       <VisualProperties key={visual.id} only="source" simple timing={timelines} visual={visual} show={show} placementFrame={placementFrame}
         onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
     </InspectorSection>}
+    {/* Placement, look and effects: Properties holds them all, one section each. */}
+    <InspectorSection title="Fit and placement" defaultOpen={false}>
+      <VisualProperties only="transform" timing={timelines} visual={visual} show={show} placementFrame={visual.mapping !== 'span' ? placementFrame : undefined}
+        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
+    </InspectorSection>
+    <InspectorSection title="Appearance" defaultOpen={false}>
+      <VisualProperties only="appearance" simple timing={timelines} visual={visual} show={show}
+        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
+    </InspectorSection>
+    {!nested && <InspectorSection title="Effects" defaultOpen={false}>
+      <VisualProperties only="effects" timing={timelines} visual={visual} show={show}
+        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
+    </InspectorSection>}
     {/* One visual on several surfaces: a copy on each, or one picture across them. */}
     <InspectorSection title="Surfaces">
       <FieldRow label="Applied to"><span>{surfaces.length ? surfaces.join(', ') : 'Nothing yet — click surfaces in the tool bar'}</span></FieldRow>

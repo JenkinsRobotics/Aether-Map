@@ -44,15 +44,12 @@ import { CreateMaskDialog } from './mask/CreateMaskDialog';
 import { visualSurface, newVisual, duplicateVisual } from './visual-document';
 import { createVisualCommands } from './visual-commands';
 import { VisualAssetsPanel } from './panels/VisualAssetsPanel';
-import { VisualProperties } from './panels/VisualProperties';
 
 
 import { activeAsset, assetSurface, appendContent, contentClip, allSources, patchAssetSource, sourceID } from './surface-assets';
 import { useMapAutosave } from "./use-map-autosave";
 import { SaveGuard } from './panels/SaveGuard';
 import { sceneSize } from "./scene-size";
-import { TransformPanel } from "./panels/TransformPanel";
-import { ColorPanel } from "./panels/ColorPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   AetherIcon,
@@ -60,7 +57,6 @@ import {
   InspectorSection,
   ToolIcon,
   Button,
-  EmptyState,
   Dialog,
   FieldRow,
   TextField,
@@ -80,7 +76,7 @@ import type { ActiveHandle } from "./useSurfaceInteraction";
 import { useOutputSession, type OutputDisplay } from "./output-session";
 import { naturalSize } from "./media-import";
 import { SetupBackgroundPanel } from "./panels/SetupBackgroundPanel";
-import { backdropSurface, backgroundLayer, backgroundLayerID } from "./background-layer";
+import { backgroundLayer, backgroundLayerID } from "./background-layer";
 import { LayersPanel } from "./panels/LayersPanel";
 import { ScenePropertiesDialog } from "./panels/ScenePropertiesDialog";
 import { canDeleteLayer, deleteTreeLayer, canvasDestinationRowID, folderID, moveCanvasItemToScene, resolveTreeID, unassignCanvasItem } from "./scene-tree";
@@ -95,6 +91,7 @@ import { routeToPlayer } from './deploy-to-player';
 import { bakeKey, freshBake, withBake } from './bake';
 import { recordBake } from './bake-capture';
 import { lowPowerPlayer } from './render-health';
+import { BakeSection, type BakeRunner } from './panels/BakeSection';
 import { publishLiveShow } from './live/live-edit';
 import { ProjectMediaPool } from "./panels/ProjectMediaPool";
 import type { PoolRef } from "./media-bins";
@@ -477,8 +474,6 @@ export default function App() {
   const previewSurfaceID=previewOverride?.timelineID===editingTimelineID ? previewOverride.surfaceID : show.timelines?.find(t=>t.id===editingTimelineID)?.surfaceID;
   const previewSurface=mode==='visualization' && !selectedPool ? scene.surfaces.find(s=>s.id===previewSurfaceID) : undefined;
   const selectedVisual = show.visuals?.find(v => v.id === selectedClipID) ?? null;
-  // Audio clips have no picture: no transform or appearance.
-  const visualTabs = selectedVisual && show.tracks?.find(t => t.id === selectedVisual.trackID)?.kind !== 'audio' ? selectedVisual : null;
   useMidiAssignments(show, selectedClipID ?? selectedPoolID ?? selectedID);
   // A pointer drag can emit dozens of immutable document values per second.
   // Keep rendering those live, but serialize only the value at either end of
@@ -871,7 +866,6 @@ export default function App() {
     setSelectedClipID(current => current && resolveTreeID(next, current) ? current : null);
   };
 
-  const transformLayer = focus !== "layer" || selectedClipID ? null : backgroundSelected ? backdropSurface(show) : selected;
   const patchLayer = (id: string, patch: Partial<Surface>, key?: string) => {
     if (id !== background?.id) { patchSurface(id, patch, key); return; }
     patchScene(scene.id, { setupBackground: { ...background.background,
@@ -1207,10 +1201,28 @@ export default function App() {
       onRemoveClip: (id: string) => { edit(s => removeTimeline(s, id)); if (id === openClip?.id) setOpenClipID(null); if (id === scenePickID) setScenePickID(null); },
       add: mode === 'content' || mode === 'visualization' ? { label: mode === 'content' ? 'Add to clip' : 'Add to scene', run: (id: string) => { const asset = show.pool?.find(a => a.id === id); if (asset) addSceneVisual(asset.source, asset.name, asset.id); } } : undefined,
       cleanup: hosted ? { ready: Boolean(file) && !dirty, run: () => { void cleanupMedia().then(n => setStatus(n ? `Deleted ${n} unused file${n === 1 ? '' : 's'}.` : 'Nothing to clean up.'), problem => setError((problem as Error).message)); } } : undefined};
-  const assetsPanel = <ProjectMediaPool {...poolProps}
-      browse={<AssetBrowser targetLayer={null} destination="pool" onChooseFile={() => openMediaPicker({ kind: 'pool' }, 'image/*,video/*,audio/*')} onImport={importAsset} />} />;
+  // The player's own scene and every scene a hotkey can take it to, baked to video.
+  const bakeForPlayer: BakeRunner = async (deviceID, status, progress) => {
+            // The player's own scene and every scene a hotkey can take it to.
+            const output = show.outputs.find(o => o.kind === 'edge' && o.deviceId === deviceID);
+            const scenes = show.scenes.filter(s => (s.id === output?.sceneId || s.hotkey) && !s.suppressed && !freshBake(show, s));
+            if (!scenes.length) { progress('Already baked.'); return; }
+            const box = lowPowerPlayer(status) ? { width: 1280, height: 720 } : { width: 1920, height: 1080 };
+            // ponytail: one share prompt per scene; reuse one capture if multi-scene shows make that tedious.
+            for (const [index, scene] of scenes.entries()) {
+              const key = bakeKey(show, scene), label = scenes.length > 1 ? `${scene.name} (${index + 1} of ${scenes.length})` : scene.name;
+              const baked = await recordBake(show, scene.id, box, (done, total) => progress(`Baking ${label} · ${Math.round(done / total * 100)}%`, Math.round(done / total * 100)));
+              const id = nextId('m');
+              const media: MediaRef = { id, file: `${id}.mp4`, name: `Baked ${scene.name}.mp4`, kind: 'video', bytes: baked.blob.size,
+                duration: baked.durationS, width: baked.width, height: baked.height };
+              progress(`Uploading ${label}…`);
+              await uploadMedia(new File([baked.blob], media.file, { type: 'video/mp4' }), media.file);
+              edit(current => withBake(current, scene.id, media, key));
+            }
+  };
   // Files › This show: the whole document's contents (CAD's design contents).
   const filesPool = <ProjectMediaPool {...poolProps} rootLabel={file?.name ?? 'Untitled show'}
+      browse={<AssetBrowser targetLayer={null} destination="pool" onChooseFile={() => openMediaPicker({ kind: 'pool' }, 'image/*,video/*,audio/*')} onImport={importAsset} />}
       documents={{ entries: documentEntries, activeID: activeEntryID, onOpen: openEntry, onCreate: createEntry,
         onRename: (entry, name) => { const id = entry.id.slice(entry.id.indexOf(':') + 1);
           edit(s => entry.kind === 'show' ? { ...s, shows: s.shows?.map(p => p.id === id ? { ...p, name } : p) } : { ...s, timelines: s.timelines?.map(t => t.id === id ? { ...t, name } : t) }); } }} />;
@@ -1464,7 +1476,6 @@ export default function App() {
         <TreePanelSplit primaryLabel="Cues" secondaryLabel="Players and canvases" storageKey="aether-map.show-cues-split" primary={<CueList show={show} selectedID={selectedCueID} onSelect={id=>{setSelectedCueID(id);if(id)setSelectedShowClipID(null);workspaceShell.current?.showPanel('properties');}} onEdit={editShowTimeline}/>} secondary={
           <TreePanelSplit primaryLabel="Players" secondaryLabel="Canvases" storageKey="aether-map.show-players-split" collapsible={["primary", "secondary"]} defaultCollapsed={["secondary"]}
             primary={<PlayersTree show={show} onManage={()=>setManagingDevices(true)}/>} secondary={showScenes}/>}/>}] : []),
-        { id: "assets", title: "Media pool", icon: <AetherIcon name="collection-folder" />, chromeless: true, content: assetsPanel },
         {
           id: "layers", collection: true,
           title: "Layers",
@@ -1544,7 +1555,7 @@ export default function App() {
       // The simple visuals editor rides the same standard frame: full aux
       // panel set and footer toggles, with only the timeline kept to the
       // advanced visualization and show rooms.
-      ], { features: "layers", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-map.history-tab", history: <MapHistoryPanel history={document_} writable={file?.writable !== false}/> }).filter(panel=>panel.id!=="part-manager" && panel.id!=="tasks")
+      ], { features: mode === 'show' ? 'show-outputs' : "layers", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-map.history-tab", history: <MapHistoryPanel history={document_} writable={file?.writable !== false}/> }).filter(panel=>panel.id!=="part-manager" && panel.id!=="tasks" && !(mode === 'show' && panel.id === "layers"))
         .map(panel=>["create-version","notes","reminders"].includes(panel.id)?{...panel,inToolbar:false}:panel)
         .concat([
           {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection} onAdd={() => poolProps.onImport()} onFiles={poolProps.onFiles}>{filesPool}</MapFilesPanel>},
@@ -1618,47 +1629,24 @@ export default function App() {
               }} />}
           </section>),
         },
-        // Effects apply to the selected visual: the right sidebar's Effects tab
-        // is VisualProperties' own standard effects editor, scoped.
-        ...(mode === "visualization" || mode === "content" ? [{
-          id: "effects", title: "Effects", icon: <AetherIcon name="sparkles" />,
-          content: selectedVisual && !selectedVisual.timelineRefID
-            ? <div className="ps-properties"><VisualProperties only="effects" timing={!simple} visual={selectedVisual} show={show} onChange={(visual, key) => assets.change(visual.id, visual, key)}
-                onPickMedia={() => {}} onDuplicate={() => {}} onMove={() => {}} /></div>
-            : <EmptyState compact title="Effects" icon={<AetherIcon name="sparkles" />} description="Select a visual to add and adjust its effects." />,
-        }] : []),
-        ...(mode !== "mapping" ? [{ id: "program", title: "Program", icon: <AetherIcon name="play" />,
-          content: <><ProgramPanel show={show}
+        // The projector or player the selected output drives.
+        { id: "device", title: "Output device", icon: <AetherIcon name="hardware" />,
+          content: outputProperties },
+        // Render makes the output: playback and the scene mix, baking for players, export and recording.
+        { id: "render", title: "Render", icon: <AetherIcon name="export" />,
+          content: <>{mode !== "mapping" && <><ProgramPanel show={show}
             onMix={(mix) => edit((current) => ({ ...current, mix }), "scene-mix")}
             onShowChange={(next) => edit((current) => ({ ...current, output: next }), "output-region")} />
             {mode === 'show' && <ShowPlaybackFields show={show} onEdit={editShowTimeline} onPlayback={mode=>edit(current=>({...current,playback:{mode}}))}
               onShowName={name=>edit(s=>withActiveShow(s,p=>({...p,name})))} onPlayerShow={id=>edit(s=>({...s,playerShowID:id}))}
-              onDeleteShow={()=>edit(s=>{const id=activeShow(s)?.id;const shows=(s.shows??[]).filter(p=>p.id!==id);return shows.length?{...s,shows,activeShowID:shows[0].id,playerShowID:s.playerShowID===id?undefined:s.playerShowID}:s;})}/>}</> }] : []),
-        // Export acts on the selected output and the show: a properties-side tab.
-        ...(mode === 'show' ? [{ id: "export", title: "Export", icon: <AetherIcon name="export" />,
-          content: <ShowExportPanel show={show} name={file?.name.replace(/\.aethermap$/i,'')??'Untitled show'} urls={urls} documentID={file?.id??null} dirty={dirty}
-            onOpenOutput={openOutputWindow} onExportProject={exportProject} onExportWireframe={exportWireframe}/> }] : []),
-        // The dedicated tools stay on the rail beside Properties. Properties
-        // answers for whatever is selected; these are the same editors reachable
-        // without selecting anything first, which is how you reach an output's
-        // settings or a scene's backdrop directly.
-        // A selected visual has its own transform and appearance: these tabs
-        // edit it rather than showing "select a layer".
-        { id: "transform", title: "Transform", icon: <ToolIcon name="scale" />,
-          content: visualTabs ? <VisualProperties only="transform" timing={!simple} visual={visualTabs} show={show}
-              placementFrame={visualTabs.mapping !== 'span' ? previewSurface?.source.rect : undefined}
-              onChange={(visual, key) => assets.change(visual.id, visual, key)} onPickMedia={() => {}} onDuplicate={() => {}} onMove={() => {}} />
-            : <TransformPanel surface={transformLayer} output={artboardSize} timeS={mode === "mapping" ? 0 : timeS} onPatch={patchLayer} /> },
-        ...(mode === "visualization" || mode === "content" ? [{ id: "color", title: "Appearance", icon: <AetherIcon name="palette" />,
-          content: visualTabs ? <VisualProperties only="appearance" simple timing={!simple} visual={visualTabs} show={show}
-              onChange={(visual, key) => assets.change(visual.id, visual, key)} onPickMedia={() => {}} onDuplicate={() => {}} onMove={() => {}} />
-            : <ColorPanel key={selectedID} surface={transformLayer} backdrop={backgroundSelected} onPatch={patchLayer} /> }] : []),
-        { id: "crop", title: "Output", icon: <AetherIcon name="window" />,
-          content: outputProperties },
-        { id: "setup", title: "Scene setup", icon: <AetherIcon name="file-show" />,
-          content: <SetupBackgroundPanel show={show} onChange={changeBackground} /> },
+              onDeleteShow={()=>edit(s=>{const id=activeShow(s)?.id;const shows=(s.shows??[]).filter(p=>p.id!==id);return shows.length?{...s,shows,activeShowID:shows[0].id,playerShowID:s.playerShowID===id?undefined:s.playerShowID}:s;})}/>}</>}
+            {hosted && <BakeSection show={show} onBake={bakeForPlayer} />}
+            <ShowExportPanel show={show} name={file?.name.replace(/\.aethermap$/i,'')??'Untitled show'} urls={urls} documentID={file?.id??null} dirty={dirty}
+            onOpenOutput={openOutputWindow} onExportProject={exportProject} onExportWireframe={exportWireframe}/> </> },
+        ...(mode === "mapping" ? [{ id: "setup", title: "Scene setup", icon: <AetherIcon name="file-show" />,
+          content: <SetupBackgroundPanel show={show} onChange={changeBackground} /> }] : []),
 
-      ].filter(panel=>(mode !== 'show' || ['properties','program','export'].includes(panel.id))).map(panel => ({ ...panel, content: <Inspector className="map-inspector">{panel.content}</Inspector> })))}
+      ].filter(panel=>(mode !== 'show' || ['properties','device','render'].includes(panel.id))).map(panel => ({ ...panel, content: <Inspector className="map-inspector">{panel.content}</Inspector> })))}
       // Visualization's toolbar is the surface bar: pick a visual, then click
       // surfaces to turn it on or off (the mockup's "Apply to surfaces").
       // The simple editor keeps the standard toolbar and surface tray too.
@@ -1848,24 +1836,7 @@ export default function App() {
         {/* With the show, so players can be deployed and mirrored from here. */}
         <DeviceManager show={show} documentID={file?.id ?? null} revision={file?.revision ?? null} installerURL={installerURL()} dirty={dirty}
           onRoute={(id, name) => edit(current => routeToPlayer(current, id, name))}
-          onBake={async (deviceID, status, progress) => {
-            // The player's own scene and every scene a hotkey can take it to.
-            const output = show.outputs.find(o => o.kind === 'edge' && o.deviceId === deviceID);
-            const scenes = show.scenes.filter(s => (s.id === output?.sceneId || s.hotkey) && !s.suppressed && !freshBake(show, s));
-            if (!scenes.length) { progress('Already baked.'); return; }
-            const box = lowPowerPlayer(status) ? { width: 1280, height: 720 } : { width: 1920, height: 1080 };
-            // ponytail: one share prompt per scene; reuse one capture if multi-scene shows make that tedious.
-            for (const [index, scene] of scenes.entries()) {
-              const key = bakeKey(show, scene), label = scenes.length > 1 ? `${scene.name} (${index + 1} of ${scenes.length})` : scene.name;
-              const baked = await recordBake(show, scene.id, box, (done, total) => progress(`Baking ${label} · ${Math.round(done / total * 100)}%`));
-              const id = nextId('m');
-              const media: MediaRef = { id, file: `${id}.mp4`, name: `Baked ${scene.name}.mp4`, kind: 'video', bytes: baked.blob.size,
-                duration: baked.durationS, width: baked.width, height: baked.height };
-              progress(`Uploading ${label}…`);
-              await uploadMedia(new File([baked.blob], media.file, { type: 'video/mp4' }), media.file);
-              edit(current => withBake(current, scene.id, media, key));
-            }
-          }} />
+          onBake={bakeForPlayer} />
       </Dialog></div>, document.body)}
       <OutputDialog
         open={choosingOutput}

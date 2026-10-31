@@ -25,12 +25,13 @@ const field=(name:string,value:string)=>{const input=screen.getByRole('textbox',
 const undo=()=>{fireEvent.click(screen.getAllByRole('button',{name:'Undo'}).find(b=>!(b as HTMLButtonElement).disabled)!);};
 // Motion lives with its category: opacity motion in Appearance, source motion in Properties.
 // Clicking the open tab would close the sidebar, so only switch to it.
+const openSection=(title:string)=>{const head=screen.getAllByText(title,{selector:'summary'})[0];if(!(head.parentElement as HTMLDetailsElement).open)fireEvent.click(head);};
 const rightTab=(name:string)=>{const tab=within(screen.getByRole('toolbar',{name:'Right sidebar tabs'})).getByRole('button',{name});if(tab.getAttribute('aria-pressed')!=='true'&&tab.getAttribute('aria-selected')!=='true')fireEvent.click(tab);};
 test('Advanced motion rows edit keyframes with real App Undo and clip-safe Delete',()=>{
  render(<App/>);fireEvent.click(screen.getByRole('button',{name:/Workspace:/}));fireEvent.click(screen.getByRole('menuitemradio',{name:'Scene'}));
  fireEvent.click(screen.getByRole('button',{name:'Advanced editor'}));
  fireEvent.click(within(document.querySelector('.map-visual-panel-title') as HTMLElement).getByRole('button',{name:'Add layer'}));fireEvent.click(screen.getByRole('button',{name:'Solid color'}));
- rightTab('Appearance');fireEvent.click(screen.getByText('Visual motion'));
+ rightTab('Properties');openSection('Appearance');fireEvent.click(screen.getByText('Visual motion'));
  const opacity=()=>within(screen.getByRole('region',{name:'Opacity keyframes'}));
  field('Opacity keyframe time','0');field('Opacity keyframe value','20');fireEvent.click(opacity().getByRole('button',{name:'Add keyframe'}));
  fireEvent.click(opacity().getByRole('button',{name:'New keyframe'}));field('Opacity keyframe time','4');field('Opacity keyframe value','80');fireEvent.click(opacity().getByRole('button',{name:'Add keyframe'}));
@@ -39,5 +40,5 @@ test('Advanced motion rows edit keyframes with real App Undo and clip-safe Delet
  const key=screen.getByRole('button',{name:/· Opacity key at 4s$/});fireEvent.keyDown(key,{key:'ArrowRight',shiftKey:true});expect(screen.getByRole('button',{name:/· Opacity key at 5s$/})).toBeTruthy();
  undo();expect(screen.getByRole('button',{name:/· Opacity key at 4s$/})).toBeTruthy();
  const clips=document.querySelectorAll('.map-clip').length;fireEvent.keyDown(screen.getByRole('button',{name:/· Opacity key at 4s$/}),{key:'Delete'});expect(document.querySelectorAll('.map-clip')).toHaveLength(clips);expect(screen.queryByRole('button',{name:/· Opacity key at 4s$/})).toBeNull();
- undo();fireEvent.click(screen.getByRole('button',{name:'Switch to simple editor'}));rightTab('Appearance');expect(screen.queryByText('Visual motion')).toBeNull();
+ undo();fireEvent.click(screen.getByRole('button',{name:'Switch to simple editor'}));rightTab('Properties');expect(screen.queryByText('Visual motion')).toBeNull();
 },15000);

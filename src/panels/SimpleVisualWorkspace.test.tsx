@@ -4,7 +4,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SimpleVisualWorkspace } from './SimpleVisualWorkspace';
 import { VisualInspector } from './VisualInspector';
-import { VisualProperties } from './VisualProperties';
 import { emptyShow, newSurface, type MapShow } from '../document';
 import { normalizeDocument } from '../normalize-document';
 import { addSimpleVisual, moveSimpleVisual, simpleVisuals } from '../simple-visuals';
@@ -21,8 +20,7 @@ function Harness({ seed, timelines = false, onReplace = vi.fn() }: { seed: MapSh
   const change = (v: typeof visual) => setShow(s => ({ ...s, visuals: s.visuals!.map(old => old.id === v!.id ? v! : old) }));
   return <>{visual && <><VisualInspector show={show} visual={visual} timelines={timelines} onChange={change} onReplace={onReplace} onPickMedia={vi.fn()}
       onDuplicate={() => setShow(s => duplicateVisual(s, visual.id))} onMove={d => setShow(s => moveSimpleVisual(s, visual.id, d))}
-      onRemove={() => setShow(s => ({ ...s, visuals: s.visuals!.filter(old => old.id !== visual.id) }))} />
-    <VisualProperties only="effects" visual={visual} show={show} onChange={change} onPickMedia={vi.fn()} onDuplicate={vi.fn()} onMove={vi.fn()} /></>}
+      onRemove={() => setShow(s => ({ ...s, visuals: s.visuals!.filter(old => old.id !== visual.id) }))} /></>}
     <ul aria-label="Order">{[...simpleVisuals(show)].reverse().map(v => <li key={v.id}><button onClick={() => setID(v.id)}>Select {v.name}</button></li>)}</ul>
     <output data-testid="document">{JSON.stringify(show)}</output></>;
 }
