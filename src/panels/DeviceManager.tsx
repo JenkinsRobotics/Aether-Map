@@ -12,6 +12,7 @@ import { deploymentReadiness } from '../deployment-readiness';
 import { DeviceRemote } from './DeviceRemote';
 import { deploySavedShow } from '../deploy-to-player';
 import { DeployProgress } from './DeployProgress';
+import { hostPlayerVersion } from '../player-version';
 import { startLiveEdit, stopLiveEdit, useLiveEdit } from '../live/live-edit';
 
 /**
@@ -81,6 +82,9 @@ export function DeviceManager({ documentID, revision = null, installerURL, dirty
   // Saved shows, to name what each player runs and to deploy one from here.
   const [shows, setShows] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { if (hosted) void library.shows().then(setShows).catch(() => {}); }, []);
+  // The player Studio serves now, so each Pi reads as up to date or not.
+  const [hostPlayer, setHostPlayer] = useState<string | null>(null);
+  useEffect(() => { if (hosted) void hostPlayerVersion().then(setHostPlayer); }, []);
   const [choosing, setChoosing] = useState<{ id: string; name: string; file: string } | null>(null);
   const [deployNotes, setDeployNotes] = useState<{ id: string; notes: string[] } | null>(null);
   const showName = (id: string) => shows.find(f => f.id === id)?.name.replace(/\.aethermap$/i, '') ?? 'a saved show';
@@ -176,7 +180,7 @@ export function DeviceManager({ documentID, revision = null, installerURL, dirty
                     : running ? `${live.status}…` : 'Deploying, then going live. The first time, the player downloads the renderer, which can take a minute.')}</p>}
                 {baking?.id === device.id && <p role="status" className="map-hint">{baking.text}</p>}
                 {deployNotes?.id === device.id && deployNotes.notes.map(message => <p className="map-hint" key={message}>{message}</p>)}
-                {device.status && <DeviceRemote device={{ ...device, status: device.status }}
+                {device.status && <DeviceRemote hostPlayer={hostPlayer} device={{ ...device, status: device.status }}
                   send={(type, args = {}) => act(() => devices.command(device.id, type, args))} />}
                 {cast?.id === device.id && <p role="status" className="map-hint">{cast.status} · {cast.intoShow ? "Plays in the show's Cast surfaces; the rest of the show keeps running." : standalone ? "Ending mirroring returns this player to its assigned show." : "Keep the receiver app open on the TV."}</p>}
                 {cast?.id === device.id && diagnostics && <CastConnectionDetails value={diagnostics} />}

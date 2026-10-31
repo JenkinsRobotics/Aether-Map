@@ -21,7 +21,6 @@ function duration(seconds: number): string {
 
 function details(status: DeviceStatus): string {
   return [
-    `Player ${status.player_version.slice(0, 6)}`,
     status.address,
     status.temperature_c != null && `${Math.round(status.temperature_c)} °C`,
     `up ${duration(status.uptime_s)}`,
@@ -56,9 +55,18 @@ export function playerKind(status: DeviceStatus): string | null {
   return status.native ? 'Native player · plays baked video, no browser' : `Browser player${status.kiosk_note ? ` · ${status.kiosk_note}` : ''}`;
 }
 
-export function DeviceRemote({ device, send }: {
+/** The player version in words: this Pi's, and whether it is the one Studio serves. */
+export function playerVersionState(status: DeviceStatus, host: string | null | undefined): string {
+  const mine = `Player ${status.player_version.slice(0, 6)}`;
+  if (!host) return mine;
+  return status.player_version === host ? `${mine} · up to date` : `${mine} · update available (newest ${host.slice(0, 6)}): press Update player`;
+}
+
+export function DeviceRemote({ device, send, hostPlayer }: {
   device: MapDevice & { status: DeviceStatus };
   send: (type: DeviceCommandType, args?: Record<string, unknown>) => Promise<void>;
+  /** The player version Studio serves now. */
+  hostPlayer?: string | null;
 }) {
   const { status } = device;
   const [confirmReboot, setConfirmReboot] = useState(false);
@@ -79,6 +87,7 @@ export function DeviceRemote({ device, send }: {
   return (
     <>
       <div className="map-device-meta" aria-label={`${device.name} details`}>{details(status)}</div>
+      <p className="map-device-version"><strong>{playerVersionState(status, hostPlayer)}</strong></p>
       {playerKind(status) && <p className="map-hint">{playerKind(status)}</p>}
       {downloadState(status) && <p role="status" className="map-hint">{downloadState(status)}</p>}
       {displayState(status) && <p className="map-hint" aria-label={`${device.name} display`}>{displayState(status)}</p>}

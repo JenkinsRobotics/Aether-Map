@@ -1556,8 +1556,10 @@ def native_kiosk(port: int, browser: str) -> int:
 
 
 class NativeKiosk:
-    TILES = [("▶", "Play show", "play"), ("↻", "Restart show", "reload"), ("⬇", "Get latest show", "sync"),
+    # Four to a row: the details live behind Device info, not on the screen.
+    TILES = [("▶", "Play show", "play"), ("↻", "Restart show", "reload"), ("⬇", "Get latest show", "sync"), ("ⓘ", "Device info", "info"),
              ("⬆", "Update player", "update"), ("⏻", "Restart device", "reboot"), ("↖", "Exit to desktop", "exit")]
+    COLUMNS = 4
     ASK = {"reboot": ("Restart the device?", "The show stops for about a minute"), "exit": ("Exit to desktop?", "The Aether Map icon brings the show back")}
     DOING = {"reload": "Restarting show", "sync": "Getting latest show", "update": "Checking for updates", "reboot": "Restarting device"}
 
@@ -1570,9 +1572,16 @@ class NativeKiosk:
         self.tiles, self.popup_buttons = [], []
         root.title("Aether Map")
         root.configure(bg="black", cursor="none")
+        # Cover the screen now, and ask for fullscreen again once the window is mapped:
+        # the Pi's window manager applies it only to a window already on screen.
+        root.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
         root.attributes("-fullscreen", True)
-        h = root.winfo_screenheight()
-        self.font = lambda scale, weight="bold": ("Helvetica", max(10, int(h * scale)), weight)
+        for delay in (300, 1500, 4000):
+            root.after(delay, lambda: (root.attributes("-fullscreen", True), root.lift(), root.focus_force()))
+        # Text scales with the smaller of width and height, so a 4:3 or small
+        # projector keeps every label inside its tile.
+        unit = min(root.winfo_screenwidth() / 1920, root.winfo_screenheight() / 1080) * 1080
+        self.font = lambda scale, weight="bold": ("Helvetica", max(9, int(unit * scale)), weight)
         self.frame = tk.Frame(root, bg="black")
         self.frame.place(relx=.5, rely=.5, anchor="center", relwidth=.86, relheight=.9)
         root.bind("<Escape>", lambda _e: self.key("Escape"))
@@ -1687,7 +1696,7 @@ class NativeKiosk:
             return
         focused = self.root.focus_get()
         at = tiles.index(focused) if focused in tiles else -1
-        step = {"Left": -1, "Right": 1, "Up": -3, "Down": 3}[key]
+        step = {"Left": -1, "Right": 1, "Up": -self.COLUMNS, "Down": self.COLUMNS}[key]
         tiles[min(len(tiles) - 1, max(0, 0 if at < 0 else at + step))].focus_set()
 
     def clear(self):
@@ -1714,9 +1723,17 @@ class NativeKiosk:
             # VLC or the live browser covers the screen; the menu waits behind it.
             self.label("Starting the show…" if screen == "play" else "Live from Aether Map…", .05, pady=(self.root.winfo_screenheight() * .35, 0))
             return
-        self.label("Aether Map", .07, pady=(0, 6))
+        # One top row: the app, this device, whether Studio answers, and the player's own version.
+        head = self.tk.Frame(self.frame, bg="black")
+        head.pack(fill="x", pady=(0, 20))
+        item = lambda text, color, scale: self.tk.Label(head, text=text, fg=color, bg="black", font=self.font(scale))
+        item("Aether Map", "white", .04).pack(side="left", padx=(0, 28))
         if status.get("name"):
-            self.label(status["name"], .035, "#8ab4ff", pady=(0, 18))
+            item(status["name"], "#8ab4ff", .022).pack(side="left", padx=(0, 28))
+        self.status_label = item(menu_connection(menu), "#7ee2a8" if menu.get("online") else "#ffd28a", .022)
+        self.status_label.pack(side="left")
+        if menu.get("player_version"):
+            item(f"Player {menu['player_version'][:6]}", "#aab4c3", .022).pack(side="right")
         if screen == "setup":
             setup = status.get("setup") or {}
             if setup.get("step", "done") != "done":
@@ -1727,40 +1744,53 @@ class NativeKiosk:
                 if status.get("code"):
                     self.label(status["code"], .12, pady=(10, 0))
             return
-        self.status_label = self.label(menu_lines(menu), .03, "#d6deea", pady=(0, 18))
         download = menu.get("download")
         if download:
             self.progress(download)
-        if screen == "message":
-            self.label((status.get("native") or {}).get("reason") or "Waiting for a show.", .036, "#ffd28a", pady=(0, 16))
-        elif (status.get("native") or {}).get("note"):
-            self.label(status["native"]["note"], .03, "#ffd28a", pady=(0, 12))
+        # The show in one line: its name and whether what plays is current.
+        native = status.get("native") or {}
+        state = "not baked yet" if not native.get("video") else "baked video older than the show" if native.get("note") else "up to date"
+        if menu.get("show"):
+            self.label(f"{menu['show']} · {state}", .022, "#d6deea" if state == "up to date" else "#ffd28a", pady=(0, 12))
         grid = self.tk.Frame(self.frame, bg="black")
         grid.pack(fill="both", expand=True)
         for index, (icon, text, action) in enumerate(self.TILES):
-            button = self.tk.Button(grid, text=f"{icon}\n{text}", font=self.font(.04), fg="white", bg="#1b2130", activebackground="#1f6feb",
-                                    activeforeground="white", relief="flat", highlightthickness=6, highlightcolor="white", highlightbackground="black",
-                                    command=lambda a=action: self.act(a))
-            button.bind("<FocusIn>", lambda e: e.widget.configure(bg="#1f6feb"))
-            button.bind("<FocusOut>", lambda e: e.widget.configure(bg="#1b2130"))
-            button.bind("<Return>", lambda e: e.widget.invoke())
-            button.grid(row=index // 3, column=index % 3, sticky="nsew", padx=12, pady=12)
-            self.tiles.append(button)
-        for column in range(3):
+            tile = self.block(grid, f"{icon}\n{text}", .024, "#1b2130", "white", "#1f6feb", lambda a=action: self.act(a))
+            tile.grid(row=index // self.COLUMNS, column=index % self.COLUMNS, sticky="nsew", padx=10, pady=10)
+            self.tiles.append(tile)
+        for column in range(self.COLUMNS):
             grid.columnconfigure(column, weight=1)
         for row in range(2):
             grid.rowconfigure(row, weight=1)
-        self.label("Arrows choose · Enter selects · Esc plays the show · The Aether Map icon on the desktop brings this back", .024, "#aab4c3", pady=(14, 0))
+        self.label("Arrows choose · Enter selects · Esc plays the show", .016, "#aab4c3", pady=(14, 0))
         (self.tiles[0] if screen == "menu" else self.tiles[2]).focus_set()
+
+    def block(self, parent, text: str, scale: float, background: str, foreground: str, focused: str, activate, focus_foreground: str | None = None):
+        """A tile or button drawn as a frame and a label: the same colours on
+        every platform (a native Tk button ignores them on some), with keyboard
+        focus, Enter, Space and a click."""
+        frame = self.tk.Frame(parent, bg=background, takefocus=1, highlightthickness=4, highlightcolor="white", highlightbackground=parent["bg"])
+        label = self.tk.Label(frame, text=text, font=self.font(scale), fg=foreground, bg=background, justify="center")
+        label.place(relx=.5, rely=.5, anchor="center")
+        def paint(color, text_color):
+            frame.configure(bg=color); label.configure(bg=color, fg=text_color)
+        frame.bind("<FocusIn>", lambda _e: paint(focused, focus_foreground or foreground))
+        frame.bind("<FocusOut>", lambda _e: paint(background, foreground))
+        for key in ("<Return>", "<space>"):
+            frame.bind(key, lambda _e: activate())
+        for widget in (frame, label):
+            widget.bind("<Button-1>", lambda _e: (frame.focus_set(), activate()))
+        frame.invoke = activate
+        return frame
 
     def progress(self, download: dict):
         player = download.get("kind") == "player"
-        self.label("Updating the player" if player else "Downloading a new show", .04, pady=(0, 8))
+        self.label("Updating the player" if player else "Downloading a new show", .026, pady=(0, 8))
         self.bar_width = int(self.root.winfo_screenwidth() * .7)
         self.bar = self.tk.Canvas(self.frame, width=self.bar_width, height=18, bg="#2a3142", highlightthickness=0)
         self.bar.pack(anchor="w")
         self.bar_fill = self.bar.create_rectangle(0, 0, 0, 18, fill="#1f6feb", width=0)
-        self.bar_label = self.label("", .028, "#c9d2e0", pady=(8, 16))
+        self.bar_label = self.label("", .02, "#c9d2e0", pady=(8, 16))
         self.update_progress(download)
 
     def update_progress(self, download: dict):
@@ -1774,12 +1804,14 @@ class NativeKiosk:
     def refresh(self, menu: dict):
         """Same screen, new numbers: change the text and bar without rebuilding."""
         if getattr(self, "status_label", None) and self.status_label.winfo_exists():
-            self.status_label.configure(text=menu_lines(menu))
+            self.status_label.configure(text=menu_connection(menu), fg="#7ee2a8" if menu.get("online") else "#ffd28a")
         if menu.get("download") and getattr(self, "bar", None) and self.bar.winfo_exists():
             self.update_progress(menu["download"])
 
     def act(self, action: str):
-        if action == "play":
+        if action == "info":
+            self.show_popup("info", "Device info", menu_lines(self.status.get("menu") or {}))
+        elif action == "play":
             self.home = False
             self.apply()
         elif action in self.ASK:
@@ -1821,20 +1853,19 @@ class NativeKiosk:
         card = tk.Frame(self.root, bg="white", padx=40, pady=30)
         card.place(relx=.5, rely=.5, anchor="center", relwidth=.6)
         color = "#d1242f" if state in ("bad", "warn") else "#1f6feb"
-        tk.Label(card, text={"busy": "…", "bad": "✕", "warn": "!", "ok": "✓"}[state], fg=color, bg="white", font=self.font(.1)).pack()
-        tk.Label(card, text=title, fg="#111", bg="white", font=self.font(.06)).pack(pady=(4, 8))
+        tk.Label(card, text={"busy": "…", "bad": "✕", "warn": "!", "ok": "✓", "info": "i"}[state], fg=color, bg="white", font=self.font(.06)).pack()
+        tk.Label(card, text=title, fg="#111", bg="white", font=self.font(.04)).pack(pady=(4, 8))
         if detail:
-            tk.Label(card, text=detail, fg="#555", bg="white", font=self.font(.035, "normal"), wraplength=int(self.root.winfo_screenwidth() * .5)).pack(pady=(0, 20))
+            tk.Label(card, text=detail, fg="#555", bg="white", font=self.font(.022, "normal"), wraplength=int(self.root.winfo_screenwidth() * .5)).pack(pady=(0, 20))
         row = tk.Frame(card, bg="white")
         row.pack(fill="x")
         self.popup, self.popup_buttons = card, []
         if state == "busy":
             return
         def button(text, command, background, foreground="white"):
-            widget = tk.Button(row, text=text, command=command, font=self.font(.045), bg=background, fg=foreground, relief="flat",
-                               highlightthickness=5, highlightcolor="#111", activebackground=background)
-            widget.bind("<Return>", lambda e: e.widget.invoke())
-            widget.pack(side="left", fill="x", expand=True, padx=8, ipady=10)
+            widget = self.block(row, text, .026, background, foreground, "#111" if background != "#111" else background, command, "white")
+            widget.configure(height=int(self.font(.026)[1] * 2.6))
+            widget.pack(side="left", fill="x", expand=True, padx=8)
             self.popup_buttons.append(widget)
             return widget
         if on_yes:
@@ -1850,6 +1881,11 @@ class NativeKiosk:
             self.tiles[0].focus_set()
 
 
+def menu_connection(menu: dict) -> str:
+    """The top row's word on Aether Studio: does it answer this player."""
+    return "● Studio connected" if menu.get("online") else "○ Studio offline"
+
+
 def menu_lines(menu: dict) -> str:
     """The menu's status block, as the browser menu words it."""
     if not menu:
@@ -1860,7 +1896,7 @@ def menu_lines(menu: dict) -> str:
              + ("" if menu.get("online") else " · playing its saved copy"),
              "Show: " + (menu.get("show") or "none deployed") + (f" · revision {menu['revision']}" if menu.get("revision") else ""),
              "Address " + (menu.get("address") or "unknown") + (f" · {menu['temperature_c']} °C" if menu.get("temperature_c") is not None else "")
-             + f" · player {menu.get('player_version', '')}"]
+             , f"Player version {menu.get('player_version', '')}"]
     kiosk = menu.get("kiosk") or {}
     if kiosk:
         lines.append(("Native player (no browser)" if kiosk.get("mode") == "native" else "Browser player") + (f" · {kiosk['note']}" if kiosk.get("note") else ""))

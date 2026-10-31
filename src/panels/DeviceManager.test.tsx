@@ -112,7 +112,8 @@ it('keeps remote controls off a host that does not report device status', () => 
 it('shows what a remote player reports and sends it commands', async () => {
   withStatus(); mount();
   const details = screen.getByLabelText('Porch details').textContent!;
-  for (const text of ['Player abc123', '10.0.0.5', '52 °C', 'up 2 h', 'Raspberry Pi 5 Model B']) expect(details).toContain(text);
+  for (const text of ['10.0.0.5', '52 °C', 'up 2 h', 'Raspberry Pi 5 Model B']) expect(details).toContain(text);
+  expect(screen.getByText('Player abc123')).toBeTruthy();
   expect(screen.getByText(/a\.png failed/)).toBeTruthy();
   for (const [name, type] of [['Identify', 'identify'], ['Sync now', 'sync'], ['Update player', 'update'], ['Restart player', 'restart']] as const) {
     fireEvent.click(screen.getByRole('button', { name }));
@@ -203,6 +204,11 @@ it('says when a player is still downloading its show', async () => {
   expect(downloadState({ ...status, download: { name: 'm1.mp4', done_mb: 12.5, total_mb: 22.7 } })).toBe('Downloading the show · m1.mp4 · 12.5 of 22.7 MB');
   expect(downloadState({ ...status, download: { name: 'player update', kind: 'player', done: 1, total: 3 } })).toBe('Updating the player · file 2 of 3');
   const { playerKind } = await import('./DeviceRemote');
+  const { playerVersionState } = await import('./DeviceRemote');
+  const v = { ...status, player_version: '98e0ac50c887' };
+  expect(playerVersionState(v, '98e0ac50c887')).toBe('Player 98e0ac · up to date');
+  expect(playerVersionState(v, '31028d02d9b1')).toBe('Player 98e0ac · update available (newest 31028d): press Update player');
+  expect(playerVersionState(v, null)).toBe('Player 98e0ac');
   expect(playerKind(status)).toBeNull();
   expect(playerKind({ ...status, native: true })).toMatch(/^Native player/);
   expect(playerKind({ ...status, native: false, kiosk_note: 'native needs VLC (cvlc)' })).toBe('Browser player · native needs VLC (cvlc)');

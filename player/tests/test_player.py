@@ -445,7 +445,8 @@ def test_the_projector_switches_to_the_native_kiosk_only_when_it_can(tmp_path, m
 def test_the_native_menu_words_its_status_like_the_browser_menu():
     lines = player.menu_lines({"online": True, "server": "aetherstudio.local", "show": "Halloween projection", "revision": 3,
                                "address": "10.25.0.58", "temperature_c": 50, "player_version": "abc123"}).split("\n")
-    assert lines == ["● Connected to aetherstudio.local", "Show: Halloween projection · revision 3", "Address 10.25.0.58 · 50 °C · player abc123"]
+    assert lines == ["● Connected to aetherstudio.local", "Show: Halloween projection · revision 3", "Address 10.25.0.58 · 50 °C", "Player version abc123"]
+    assert player.menu_connection({"online": True}) == "● Studio connected" and player.menu_connection({}) == "○ Studio offline"
 
 
 
