@@ -21,7 +21,9 @@ import { startLiveEdit, stopLiveEdit, useLiveEdit } from '../live/live-edit';
  * paired player — not a separate panel you have to reconcile by hand. Managing
  * the players themselves stays in the Outputs tray's device manager.
  */
-export function OutputProperties({ show, output, workspace = 'mapping', size = show.output, display, documentID, onChange, onOpen, onOpenWireless, onMatchDisplay, recordingSize, onRecordingSize }: {
+export function OutputProperties({ show, output, workspace = 'mapping', size = show.output, display, documentID, onChange, onOpen, onOpenWireless, onMatchDisplay, recordingSize, onRecordingSize, onDeploy }: {
+  /** Deploy to the output's player: a native one gets the show rendered to one video. */
+  onDeploy?: (deviceID: string, status: import('../api').DeviceStatus | null | undefined, progress: (text: string, percent?: number) => void) => Promise<void>;
   show: MapShow;
   output: ShowOutput | undefined;
   workspace?: OutputView;
@@ -40,6 +42,7 @@ export function OutputProperties({ show, output, workspace = 'mapping', size = s
   // An edge output streams to its player the way a monitor output opens a window.
   const live = useLiveEdit();
   const [liveError, setLiveError] = useState('');
+  const [deploying, setDeploying] = useState<{ text: string; percent?: number } | null>(null);
   if (!output) return <div className="map-feature-fields">
     <EmptyState compact icon={<AetherIcon name="window" />} title="No output selected"
       description="Choose an output to set the device it plays on and the region it projects." />
@@ -92,7 +95,15 @@ export function OutputProperties({ show, output, workspace = 'mapping', size = s
             startLiveEdit(device.id, show);
           }
           catch (problem) { setLiveError((problem as Error).message); }
-        })()}>Go live on {device.name}</Button>}</InspectorActions>}
+        })()}>Go live on {device.name}</Button>}
+        {onDeploy && documentID && <Button disabled={deploying !== null} onClick={() => void (async () => {
+          setLiveError(''); setDeploying({ text: device.status?.native ? 'Rendering the show to video. Choose this tab when Chrome asks what to share.' : 'Deploying…' });
+          try { await onDeploy(device.id, device.status, (text, percent) => setDeploying({ text, percent })); setDeploying({ text: 'Deployed. The player downloads it next.', percent: 100 }); }
+          catch (problem) { setLiveError((problem as Error).message); setDeploying(null); return; }
+          setTimeout(() => setDeploying(null), 4000);
+        })()}>{device.status?.native ? 'Render and deploy' : 'Deploy'}</Button>}</InspectorActions>}
+      {deploying && <><div className="map-deploy-bar" role="progressbar" aria-label="Deploy progress" aria-valuenow={deploying.percent ?? 0}><div style={{ width: `${deploying.percent ?? 4}%` }} /></div>
+        <p role="status" className="map-hint">{deploying.text}</p></>}
       {device && !documentID && <p className="map-hint">Save the show to Studio to stream it to this player.</p>}
       {device && (liveError || live?.deviceID === device.id) && <p role="status" className="map-hint">{liveError || live?.error
         || (live?.status === 'Mirroring' ? 'Live · the player shows your edits as you make them, with the mapping grid in Mapping. End live to return it to the saved show.'

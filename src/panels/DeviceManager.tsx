@@ -92,10 +92,15 @@ export function DeviceManager({ documentID, revision = null, installerURL, dirty
   const [baking, setBaking] = useState<{ id: string; text: string } | null>(null);
   // Which deployment is being followed in the progress window: player and show.
   const [following, setFollowing] = useState<{ id: string; file: string } | null>(null);
-  const bake = (device: MapDevice) => void act(async () => {
-    setBaking({ id: device.id, text: 'Choose this tab when the browser asks what to share.' });
-    try { await onBake!(device.id, device.status, text => setBaking({ id: device.id, text })); }
-    finally { setBaking(null); }
+  // A native player plays one video: deploying renders the show to it, uploads it, then assigns.
+  const deploy = (device: MapDevice, assigned: boolean) => void act(async () => {
+    if (device.status?.native && onBake) {
+      setBaking({ id: device.id, text: 'Rendering the show to video. Choose this tab when Chrome asks what to share.' });
+      try { await onBake(device.id, device.status, text => setBaking({ id: device.id, text })); }
+      finally { setBaking(null); }
+    }
+    if (!assigned) await devices.assign(device.id, documentID);
+    setFollowing({ id: device.id, file: documentID! });
   });
   const act = async (run: () => Promise<unknown>) => {
     try { await run(); await refresh(); setError(""); }
@@ -165,11 +170,11 @@ export function DeviceManager({ documentID, revision = null, installerURL, dirty
                   {standalone && show && (live?.deviceID === device.id
                     ? <Button onClick={stopLiveEdit}>End live</Button>
                     : <Button disabled={!documentID || !online(device) || !!readiness?.blockers.length} onClick={() => goLive(device.id, running)}>Go live</Button>)}
-                  {standalone && onBake && readiness?.output && <Button disabled={baking !== null || !!readiness.blockers.length} onClick={() => bake(device)}>Bake video</Button>}
-                  {standalone && documentID && <Button disabled={dirty || !!readiness?.blockers.length}
-                    onClick={() => void act(async () => { if (!running) await devices.assign(device.id, documentID); setFollowing({ id: device.id, file: documentID }); })}>
-                    {running ? "Deployment status" : "Deploy this show"}
-                  </Button>}
+                  {standalone && documentID && (device.status?.native
+                    ? <Button primary disabled={baking !== null || !!readiness?.blockers.length} onClick={() => deploy(device, running)}>Render and deploy</Button>
+                    : <Button disabled={dirty || !!readiness?.blockers.length} onClick={() => deploy(device, running)}>
+                      {running ? "Deployment status" : "Deploy this show"}
+                    </Button>)}
                   {standalone && !documentID && <Button primary={!device.document} onClick={() => setChoosing({ id: device.id, name: device.name, file: device.document ?? shows[0]?.id ?? '' })}>
                     {device.document ? "Change show…" : "Deploy a show…"}</Button>}
                   {device.document && device.document !== documentID && <Button onClick={() => location.assign(`/map/index.html?document=${encodeURIComponent(device.document!)}`)}>Open show</Button>}

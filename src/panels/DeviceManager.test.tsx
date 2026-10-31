@@ -224,20 +224,21 @@ it('updates every managed player at once', async () => {
   expect(vi.mocked(devices.command).mock.calls.map(c => [c[0], c[1]])).toEqual([['pi', 'update'], ['pi2', 'update']]);
 });
 
-it('bakes a routed player\'s show and reports progress until it finishes', async () => {
+it('renders the show to video and then deploys it to a native player, with progress', async () => {
   const { emptyShow } = await import('../document');
+  store.list = [{ ...store.list[0], status: { native: true, model: 'Raspberry Pi 2', show: { id: null, revision: null } } as never }];
   const show = emptyShow(), routed = { ...show, outputs: [{ ...show.outputs[0], kind: 'edge' as const, deviceId: 'pi' }] };
   let finish = () => {};
   const onBake = vi.fn((_id: string, _status: unknown, progress: (text: string) => void) => { progress('Baking Canvas 1 · 40%'); return new Promise<void>(resolve => { finish = resolve; }); });
   render(<DeviceManager show={routed} documentID="doc" dirty={false} onBake={onBake} installerURL="https://studio.test/api/map/install.sh" />);
-  expect(screen.getByText(/Not baked/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Bake video' }));
+  expect(screen.queryByRole('button', { name: 'Bake video' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Render and deploy' }));
   expect(onBake.mock.calls[0][0]).toBe('pi');
   expect(await screen.findByText('Baking Canvas 1 · 40%')).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Bake video' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(devices.assign).not.toHaveBeenCalled();
   finish();
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Bake video' }) as HTMLButtonElement).disabled).toBe(false));
-  expect(screen.queryByText('Baking Canvas 1 · 40%')).toBeNull();
+  await waitFor(() => expect(devices.assign).toHaveBeenCalledWith('pi', 'doc'));
+  expect(await screen.findByRole('list', { name: 'Deployment progress' })).toBeTruthy();
 });
 
 it('opens a deployment progress window when the open show is deployed', async () => {

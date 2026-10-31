@@ -42,3 +42,16 @@ it('updates a player too old for live editing before going live', async () => {
     expect(devices.command).toHaveBeenCalledWith('pi', 'update');
   } finally { delete device.status; }
 });
+
+it('renders and deploys to a native player from the Output device tab', async () => {
+  device.status = { native: true, model: 'Raspberry Pi 2' };
+  try {
+    const show = emptyShow(); show.outputs[0] = { ...show.outputs[0], kind: 'edge', deviceId: 'pi' };
+    const onDeploy = vi.fn(async (_id: string, _status: unknown, progress: (text: string, percent?: number) => void) => { progress('Baking Canvas 1 · 50%', 50); });
+    render(<OutputProperties show={show} output={show.outputs[0]} display={null} documentID="doc" onChange={() => {}} onOpen={() => {}}
+      onOpenWireless={() => {}} onMatchDisplay={() => {}} recordingSize="1080p" onRecordingSize={() => {}} onDeploy={onDeploy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Render and deploy' }));
+    await waitFor(() => expect(onDeploy).toHaveBeenCalledWith('pi', device.status, expect.any(Function)));
+    expect(await screen.findByText('Deployed. The player downloads it next.')).toBeTruthy();
+  } finally { delete device.status; }
+});

@@ -1315,7 +1315,12 @@ export default function App() {
             onOpen={(display) => selectedOutput && openOutput(selectedOutput.id, display)}
             onOpenWireless={(kind) => selectedOutput && openWirelessOutput(selectedOutput.id, kind)}
             onMatchDisplay={matchOutputSize}
-            recordingSize={recordingSize} onRecordingSize={setRecordingSize} />;
+            recordingSize={recordingSize} onRecordingSize={setRecordingSize}
+            onDeploy={hosted ? async (deviceID, status, progress) => {
+              // A native player gets the show rendered to one video, then the assignment.
+              if (status?.native) await bakeForPlayer(deviceID, status, progress);
+              if (file?.id) await devices.assign(deviceID, file.id);
+            } : undefined} />;
 
   // Show cues: timeline cues the playhead crosses, and MIDI-control cues.
   useEffect(() => {

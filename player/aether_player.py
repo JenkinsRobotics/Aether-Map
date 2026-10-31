@@ -278,11 +278,15 @@ def pull_show(config: dict) -> None:
             shutil.copytree(show_dir, staging, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns(".releases", ".current", ".current.part", ".media"),
                             copy_function=copy_cached)
+        # A native player plays one baked video: it downloads that file and nothing
+        # else, no renderer and no source media. A browser player needs them all.
+        native = NATIVE_MARK in _text(str(INSTALL_DIR / "kiosk.sh"))
         update_renderer = config.get("permissions", {}).get("allow_updates", True)
-        if (update_renderer or not (staging / "index.html").is_file()) and not fetch_app(config, staging):
+        if not native and (update_renderer or not (staging / "index.html").is_file()) and not fetch_app(config, staging):
             return
-        for media in layout.get("media", []):
-            if not fetch_media(config, staging, media.get("file", "")):
+        wanted_files = native_files(layout, str(config.get("device_id", ""))) if native else [m.get("file", "") for m in layout.get("media", [])]
+        for name in wanted_files:
+            if not fetch_media(config, staging, name):
                 return
         write_layout(staging, layout)
         # One same-filesystem rename publishes all bytes, after every download.
@@ -296,7 +300,7 @@ def pull_show(config: dict) -> None:
         save_config(config)
         log(f"deployed {show.get('name')}")
         # The published show holds its media now; keep the cache to what it uses.
-        wanted = {media.get("file") for media in layout.get("media", [])}
+        wanted = set(wanted_files)
         for cached in (root / ".media").glob("*"):
             if cached.name not in wanted:
                 cached.unlink(missing_ok=True)
@@ -1530,6 +1534,16 @@ def kiosk_playback(root: Path, device_id: str) -> dict:
     # An outdated bake still plays: the newest picture the player has beats a black wall.
     note = "The baked video is older than the show. Bake again in Aether Map to update it." if bake.get("stale") else ""
     return {"video": str(path), "loop": mode != "once", "reason": "", "note": note}
+
+
+def native_files(layout: dict, device_id: str) -> list[str]:
+    """The only files a native player downloads: the baked videos of the scene
+    its output shows and of the scenes its hotkeys switch to."""
+    outputs = [o for o in layout.get("outputs") or [] if isinstance(o, dict)]
+    output = next((o for o in outputs if o.get("deviceId") == device_id), outputs[0] if outputs else None)
+    scenes = [s for s in layout.get("scenes") or [] if isinstance(s, dict) and (s.get("id") == (output or {}).get("sceneId") or s.get("hotkey"))]
+    baked = {(s.get("bake") or {}).get("mediaId") for s in scenes if isinstance(s.get("bake"), dict)}
+    return [str(m.get("file")) for m in layout.get("media") or [] if isinstance(m, dict) and m.get("id") in baked and m.get("file")]
 
 
 def scene_video(layout: dict, scene: dict, root: Path) -> Path | None:

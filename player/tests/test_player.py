@@ -479,3 +479,12 @@ def test_an_unbaked_show_plays_its_own_video_unmapped(tmp_path):
         "visuals": [{"id": "v", "assetID": "p1", "targets": [{"sceneID": "s", "surfaceID": "wall"}]}], "playback": {"mode": "loop"}}))
     playing = player.kiosk_playback(root, "pi")
     assert playing["video"].endswith("halloween.mp4") and "without its mapping" in playing["note"]
+
+
+
+def test_a_native_player_downloads_only_its_baked_video():
+    layout = {"outputs": [{"id": "o", "deviceId": "pi", "sceneId": "a"}],
+              "scenes": [{"id": "a", "bake": {"mediaId": "bake-a", "key": "k"}}, {"id": "b", "hotkey": "F2", "bake": {"mediaId": "bake-b", "key": "k"}}, {"id": "c", "bake": {"mediaId": "bake-c", "key": "k"}}],
+              "media": [{"id": "src", "file": "source.mp4"}, {"id": "bake-a", "file": "a.mp4"}, {"id": "bake-b", "file": "b.mp4"}, {"id": "bake-c", "file": "c.mp4"}]}
+    assert player.native_files(layout, "pi") == ["a.mp4", "b.mp4"]
+    assert player.native_files({**layout, "scenes": [{"id": "a"}]}, "pi") == []

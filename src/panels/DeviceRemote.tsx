@@ -57,7 +57,7 @@ export function playerKind(status: DeviceStatus): string | null {
 
 /** The player version in words: this Pi's, and whether it is the one Studio serves. */
 export function playerVersionState(status: DeviceStatus, host: string | null | undefined): string {
-  const mine = `Player ${status.player_version.slice(0, 6)}`;
+  const mine = `Player ${(status.player_version ?? '').slice(0, 6) || 'unknown'}`;
   if (!host) return mine;
   return status.player_version === host ? `${mine} · up to date` : `${mine} · update available (newest ${host.slice(0, 6)}): press Update player`;
 }
