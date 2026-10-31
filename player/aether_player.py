@@ -1519,12 +1519,33 @@ def kiosk_playback(root: Path, device_id: str) -> dict:
     bake = scene.get("bake") if isinstance(scene.get("bake"), dict) else None
     media = next((m for m in layout.get("media") or [] if isinstance(m, dict) and bake and m.get("id") == bake.get("mediaId")), None)
     path = root / "media" / str(media.get("file")) if media else None
-    if not path or not path.is_file():
-        return {"video": None, "reason": f"{scene.get('name') or 'This scene'} is not baked. In Aether Map, open the show in Chrome and press Bake video."}
     mode = (layout.get("playback") or {}).get("mode", "loop")
+    if not path or not path.is_file():
+        # Not baked: play the scene's own video as it is, unmapped, rather than nothing.
+        source = scene_video(layout, scene, root)
+        if source:
+            return {"video": str(source), "loop": mode != "once", "reason": "",
+                    "note": "Playing the show's video without its mapping. Bake it in Aether Map to see the mapped show."}
+        return {"video": None, "reason": f"{scene.get('name') or 'This scene'} is not baked. In Aether Map, open the show in Chrome and press Bake video."}
     # An outdated bake still plays: the newest picture the player has beats a black wall.
     note = "The baked video is older than the show. Bake again in Aether Map to update it." if bake.get("stale") else ""
     return {"video": str(path), "loop": mode != "once", "reason": "", "note": note}
+
+
+def scene_video(layout: dict, scene: dict, root: Path) -> Path | None:
+    """The first downloaded video the scene's visuals play, for an unbaked show."""
+    media = {m.get("id"): m for m in layout.get("media") or [] if isinstance(m, dict) and m.get("kind") == "video"}
+    pool = {a.get("id"): a for a in layout.get("pool") or [] if isinstance(a, dict)}
+    for visual in layout.get("visuals") or []:
+        if not isinstance(visual, dict) or visual.get("enabled") is False:
+            continue
+        if not any(isinstance(t, dict) and t.get("sceneID") == scene.get("id") for t in visual.get("targets") or []):
+            continue
+        source = visual.get("source") or (pool.get(visual.get("assetID")) or {}).get("source") or {}
+        found = media.get(source.get("mediaId"))
+        if found and (root / "media" / str(found.get("file"))).is_file():
+            return root / "media" / str(found["file"])
+    return None
 
 
 def vlc_argv(video: str, loop: bool, mute: bool) -> list[str]:
@@ -1749,7 +1770,8 @@ class NativeKiosk:
             self.progress(download)
         # The show in one line: its name and whether what plays is current.
         native = status.get("native") or {}
-        state = "not baked yet" if not native.get("video") else "baked video older than the show" if native.get("note") else "up to date"
+        state = ("not baked yet" if not native.get("video") else "playing unmapped, not baked" if "without its mapping" in (native.get("note") or "")
+                 else "baked video older than the show" if native.get("note") else "up to date")
         if menu.get("show"):
             self.label(f"{menu['show']} · {state}", .022, "#d6deea" if state == "up to date" else "#ffd28a", pady=(0, 12))
         grid = self.tk.Frame(self.frame, bg="black")

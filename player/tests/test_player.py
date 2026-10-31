@@ -467,3 +467,15 @@ def test_a_stalled_download_says_it_is_waiting(monkeypatch):
     monkeypatch.setattr(player.time, "monotonic", lambda: 60.0)
     status = player.download_status()
     assert status["stalled"] is True and status["done_mb"] == 1.0 and status["total_mb"] == 2.0
+
+
+
+def test_an_unbaked_show_plays_its_own_video_unmapped(tmp_path):
+    root = tmp_path / "release"
+    (root / "media").mkdir(parents=True)
+    (root / "media" / "halloween.mp4").write_bytes(b"video")
+    (root / "layout.json").write_text(json.dumps({"outputs": [{"id": "o", "deviceId": "pi", "sceneId": "s"}], "scenes": [{"id": "s", "name": "Halloween"}],
+        "media": [{"id": "m1", "file": "halloween.mp4", "kind": "video"}], "pool": [{"id": "p1", "source": {"mediaId": "m1"}}],
+        "visuals": [{"id": "v", "assetID": "p1", "targets": [{"sceneID": "s", "surfaceID": "wall"}]}], "playback": {"mode": "loop"}}))
+    playing = player.kiosk_playback(root, "pi")
+    assert playing["video"].endswith("halloween.mp4") and "without its mapping" in playing["note"]
