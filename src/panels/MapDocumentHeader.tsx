@@ -150,7 +150,7 @@ export function MapDocumentHeader({ fileMenuTarget, file, onWorkspace, preset, p
 }
 
 /** Workspace choices stay over the canvas, separate from document identity. */
-export function MapWorkspaceControls({ workspace, onWorkspace, visualEditor, onVisualEditor, renderView, onUndo, onRedo, canUndo, canRedo }: Pick<MapDocumentHeaderProps, 'workspace' | 'onWorkspace' | 'visualEditor' | 'onVisualEditor' | 'onUndo' | 'onRedo' | 'canUndo' | 'canRedo'> & {
+export function MapWorkspaceControls({ workspace, visualEditor, onVisualEditor, renderView, onUndo, onRedo, canUndo, canRedo }: Pick<MapDocumentHeaderProps, 'workspace' | 'onWorkspace' | 'visualEditor' | 'onVisualEditor' | 'onUndo' | 'onRedo' | 'canUndo' | 'canRedo'> & {
   /** Scene: render the whole scene, or one surface straight-on. */
   renderView?: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void };
 }) {
