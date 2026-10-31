@@ -100,7 +100,7 @@ export function MapDocumentHeader({ fileMenuTarget, file, onWorkspace, preset, p
   };
   const fileMenu = <MenuButton label="Document controls" items={documentItems} onSelect={act}><AetherIcon name="menu" /></MenuButton>;
   return <>
-    <ModelStudioHeader app="map" title="Aether Map" name={file?.name ?? "Untitled show"}
+    <ModelStudioHeader app="map" title="Aether Map" name={file?.name.replace(/\.aethermap$/i, "") ?? "Untitled show"}
       workspaceName={file?.branch_label ?? file?.branch ?? "Main"} onAction={act}
       commands={[
         ...MAP_WORKSPACES.map(value => ({ id: `workspace:${value.id}`, label: `Switch to ${value.label}`, category: "Workspace" })),

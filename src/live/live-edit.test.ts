@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyShow } from '../document';
-import { parseShow } from '../show-file';
 import type { LiveFeed } from '../live-cast';
 
 const calls: { deviceID: string; feed: LiveFeed; signal: AbortSignal }[] = [];
@@ -11,7 +10,8 @@ vi.mock('../live-cast', () => ({
     return new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()));
   }),
 }));
-const { startLiveEdit, stopLiveEdit, publishLiveShow, liveEditState } = await import('./live-edit');
+const { startLiveEdit, stopLiveEdit, publishLiveShow, liveEditState, liveShowMessage } = await import('./live-edit');
+const received = (text: string) => liveShowMessage({ aetherLiveShow: text })!;
 afterEach(() => { stopLiveEdit(); calls.length = 0; });
 
 it('streams the editor show to one player until stopped', async () => {
@@ -19,11 +19,11 @@ it('streams the editor show to one player until stopped', async () => {
   startLiveEdit('pi', show);
   expect(liveEditState()).toMatchObject({ deviceID: 'pi', status: 'Mirroring' });
   const { feed, signal } = calls[0];
-  expect(parseShow(feed.current()).scenes[0].id).toBe(show.scenes[0].id);
+  expect(received(feed.current()).show.scenes[0].id).toBe(show.scenes[0].id);
   const heard = vi.fn(); feed.subscribe(heard);
   publishLiveShow({ ...show, scenes: [{ ...show.scenes[0], name: 'Edited' }] });
   expect(heard).toHaveBeenCalledTimes(1);
-  expect(parseShow(feed.current()).scenes[0].name).toBe('Edited');
+  expect(received(feed.current()).show.scenes[0].name).toBe('Edited');
   stopLiveEdit();
   expect(signal.aborted).toBe(true);
   await Promise.resolve(); await Promise.resolve();
@@ -38,10 +38,20 @@ it('replaces a live session on another player instead of running two', () => {
 });
 
 it('reads only well-formed live show messages', async () => {
-  const { liveShowMessage } = await import('./live-edit');
   const text = new TextDecoder().decode((await import('../show-file')).serializeShow(emptyShow()));
-  expect(liveShowMessage({ aetherLiveShow: text })?.scenes).toHaveLength(1);
+  // A bare show, as an older editor sends it, is a finished picture.
+  expect(liveShowMessage({ aetherLiveShow: text })).toMatchObject({ mapping: false });
+  expect(liveShowMessage({ aetherLiveShow: text })?.show.scenes).toHaveLength(1);
   expect(liveShowMessage({ aetherLiveShow: null })).toBeNull();
   expect(liveShowMessage({ aetherLiveShow: '{broken' })).toBeUndefined();
   expect(liveShowMessage({ aetherHotkey: 'F1' })).toBeUndefined();
+});
+
+it('tells the player when the editor is mapping, so it paints the grid', () => {
+  publishLiveShow(emptyShow(), 'mapping');
+  startLiveEdit('pi', emptyShow());
+  const { feed } = calls[0];
+  expect(received(feed.current()).mapping).toBe(true);
+  publishLiveShow(emptyShow(), 'visualization');
+  expect(received(feed.current()).mapping).toBe(false);
 });

@@ -504,7 +504,7 @@ export default function App() {
 
   useEffect(() => { for (const media of show.media) knownFilesRef.current.add(media.file); }, [show.media]);
   // A player that is live on this show gets every edit, saved or not.
-  useEffect(() => { publishLiveShow(show); }, [show]);
+  useEffect(() => { publishLiveShow(show, outputWorkspace); }, [show, outputWorkspace]);
 
   const edit = useCallback(
     (next: MapShow | ((current: MapShow) => MapShow), coalesceKey?: string) => {

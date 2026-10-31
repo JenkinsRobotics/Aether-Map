@@ -134,6 +134,8 @@ export function OutputView() {
   // While an editor is live on this player its show replaces the saved one;
   // the saved show returns when the session ends.
   const savedShow = useRef<MapShow | null>(null), liveEdit = useRef(false);
+  // An editor live on this player aligns it like a monitor window: its view and placeholders.
+  const [liveEditing, setLiveEditing] = useState(false);
   useEffect(() => {
     if (session) return;
     return watchDeployedLayout((next) => {
@@ -157,7 +159,9 @@ export function OutputView() {
       if (next === undefined) return;
       if (next && !liveEdit.current && !savedShow.current) setTransport({ playing: true, timeS: 0, anchorMs: Date.now() });
       liveEdit.current = next !== null;
-      if (next) { setShow(next); setSource("deployed"); }
+      setLiveEditing(next !== null);
+      setPreviewMode(next?.mapping ? "mapping" : "visualization");
+      if (next) { setShow(next.show); setSource("deployed"); }
       else if (savedShow.current) setShow(savedShow.current);
     };
     addEventListener("message", heard);
@@ -277,7 +281,8 @@ export function OutputView() {
   // This window renders its own output's scene. Binding it as the active scene
   // means evaluation, sizing and surface lookup need no notion of "which output
   // is asking" — one window's scene is simply the active scene, from its view.
-  const mapping = outputView(output, previewMode, Boolean(session)) === "mapping";
+  const editing = Boolean(session) || liveEditing;
+  const mapping = outputView(output, previewMode, editing) === "mapping";
   // A deployed player plays the show: this output's canvas follows its track
   // on the show timeline, rendering whichever scene clip is under the playhead.
   const program = playerShow(show), showLength = program?.durationS ?? 0;
@@ -298,10 +303,10 @@ export function OutputView() {
   useEffect(() => { if (baking) hostRef.current?.setAttribute("data-frame", String(timeS)); });
   const pictures = (scene: Scene) => {
     if (mapping) return scene.surfaces.filter(s => !s.sceneCanvas);
-    const visuals = sceneVisuals(resolved, scene, frameS, Boolean(session) && !baking, undefined, motionInputs);
+    const visuals = sceneVisuals(resolved, scene, frameS, editing && !baking, undefined, motionInputs);
     if (baking) return visuals.filter(s => !liveOnly(s.source));
     // ponytail: bakes play only for the scene's own content, not a show-timeline clip of another timeline.
-    const baked = source === "deployed" && (!showClip || showClip.clip.sceneID === MAIN_TIMELINE) ? freshBake(resolved, scene) : null;
+    const baked = source === "deployed" && !liveEditing && (!showClip || showClip.clip.sceneID === MAIN_TIMELINE) ? freshBake(resolved, scene) : null;
     if (!baked) return visuals;
     return [bakedSurface(baked, sceneSize(resolved, scene), frameS, show.playback.mode !== "once"), ...(overlay ? visuals.filter(s => liveOnly(s.source)) : [])];
   };
@@ -330,7 +335,7 @@ export function OutputView() {
             // Only while an editor is driving this window: that is the align
             // step. A deployed show must never paint a pattern onto a building
             // mid-performance.
-            placeholder={session && !baking ? outputMappingLook(bound, output) : undefined}
+            placeholder={editing && !baking ? outputMappingLook(bound, output) : undefined}
           />
             ))}
           </div>

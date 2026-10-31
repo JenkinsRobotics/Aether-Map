@@ -11,6 +11,9 @@ import { RECORDING_SIZES, useRecording, type RecordingSize } from "../export-vid
 import type { DisplayInfo } from "../screens";
 import { OutputViewProperties } from './OutputViewProperties';
 import { outputView, type OutputView } from '../output-view';
+import { useState } from 'react';
+import { devices } from '../api';
+import { startLiveEdit, stopLiveEdit, useLiveEdit } from '../live/live-edit';
 
 /**
  * The selected output's properties, the way a surface has its own. An output's
@@ -34,6 +37,9 @@ export function OutputProperties({ show, output, workspace = 'mapping', size = s
 }) {
   const { list, online } = useMapDevices();
   const recording = useRecording();
+  // An edge output streams to its player the way a monitor output opens a window.
+  const live = useLiveEdit();
+  const [liveError, setLiveError] = useState('');
   if (!output) return <div className="map-feature-fields">
     <EmptyState compact icon={<AetherIcon name="window" />} title="No output selected"
       description="Choose an output to set the device it plays on and the region it projects." />
@@ -75,6 +81,17 @@ export function OutputProperties({ show, output, workspace = 'mapping', size = s
         {device.document === documentID ? " · playing this show" : device.document ? " · playing another show" : " · not assigned"}
         . Pair, deploy and stop players in the Show workspace’s Players tab.
       </p>}
+      {device && <InspectorActions>{live?.deviceID === device.id
+        ? <Button onClick={stopLiveEdit}>End live</Button>
+        : <Button primary disabled={!documentID || !online(device)} onClick={() => void (async () => {
+          setLiveError('');
+          try { if (device.document !== documentID) await devices.assign(device.id, documentID); startLiveEdit(device.id, show); }
+          catch (problem) { setLiveError((problem as Error).message); }
+        })()}>Go live on {device.name}</Button>}</InspectorActions>}
+      {device && !documentID && <p className="map-hint">Save the show to Studio to stream it to this player.</p>}
+      {device && (liveError || live?.deviceID === device.id) && <p role="status" className="map-hint">{liveError || live?.error
+        || (live?.status === 'Mirroring' ? 'Live · the player shows your edits as you make them, with the mapping grid in Mapping. End live to return it to the saved show.'
+          : 'Connecting… The first time, the player downloads this show’s renderer, which can take a minute.')}</p>}
 
       {/* Only an edge device has a showtime, because it is the only output
           that runs with nobody there. A monitor or a Cast window lives as long
