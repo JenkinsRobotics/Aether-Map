@@ -919,8 +919,17 @@ body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,bod
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4vh;transition:transform .12s,background .12s,box-shadow .12s}
 #menu-tiles button span{font-size:7vh;line-height:1}
 #menu-tiles button:focus,#menu-tiles button:hover{outline:none;background:#1f6feb;transform:scale(1.05);box-shadow:0 0 0 .7vh #fff}
-#menu-result{font:700 3.4vh system-ui;padding:1.4vh 2vw;border-radius:1.6vh;background:#1b2130;margin:0}#menu-result:empty{display:none}
-#menu-result.ok{background:#0f3d24;color:#b9f6ce}#menu-result.bad{background:#4a1418;color:#ffc9cc}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
+#result{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:rgba(0,0,0,.6)}#result[hidden]{display:none}
+#result-card{width:min(62vw,1000px);box-sizing:border-box;padding:5vh 4vw 4vh;border-radius:3vh;background:#fff;color:#111;text-align:center}
+#result-icon{width:17vh;height:17vh;margin:0 auto 3vh;border-radius:50%;border:.9vh solid #1f6feb;color:#1f6feb;display:grid;place-items:center;font:800 10vh system-ui}
+#result.bad #result-icon,#result.warn #result-icon{border-color:#d1242f;color:#d1242f}
+#result-buttons{display:flex;gap:2vw}#result-buttons button{flex:1}
+#result-yes{padding:2.8vh;border:0;border-radius:2vh;background:#d1242f;color:#fff;font:800 4.6vh system-ui;cursor:pointer}
+#result-yes:focus{outline:.6vh solid #111;outline-offset:.4vh}#result-yes[hidden]{display:none}
+#result.warn #result-ok{background:#e8ebf0;color:#111}
+#result-title{font:800 7vh system-ui;margin:0 0 1.5vh;letter-spacing:-.02em}#result-detail{font:600 3.8vh/1.3 system-ui;color:#555;margin:0 0 4.5vh;overflow-wrap:anywhere}#result-detail:empty{display:none}
+#result-ok{width:100%;padding:2.8vh;border:0;border-radius:2vh;background:#1f6feb;color:#fff;font:800 4.6vh system-ui;cursor:pointer}
+#result-ok:focus{outline:.6vh solid #111;outline-offset:.4vh}#result-ok[hidden]{display:none}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
 #hint{position:fixed;right:24px;bottom:16px;z-index:5;margin:0;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.6);font-size:18px}
 </style></head><body><h1>Aether Map</h1><strong id="code"></strong>
 <p id="status">Starting…</p><p id="detail" class="detail"></p>
@@ -930,10 +939,13 @@ body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,bod
 <button onclick="menuAction('reload')"><span>↻</span>Restart show</button>
 <button onclick="menuAction('sync')"><span>⬇</span>Get latest show</button>
 <button onclick="menuAction('update')"><span>⬆</span>Update player</button>
-<button onclick="menuAction('reboot')"><span>⏻</span>Restart device</button>
-<button onclick="exitKiosk()"><span>↖</span>Exit to desktop</button></div>
-<p id="menu-result" class="keys"></p>
+<button onclick="confirmAction('reboot')"><span>⏻</span>Restart device</button>
+<button onclick="confirmAction('exit')"><span>↖</span>Exit to desktop</button></div>
+
 <p class="keys">Arrows choose · Enter selects · Esc plays the show · The Aether Map icon on the desktop brings this back</p></div>
+<div id="result" hidden role="alertdialog" aria-labelledby="result-title"><div id="result-card"><div id="result-icon"></div>
+<h2 id="result-title"></h2><p id="result-detail"></p>
+<div id="result-buttons"><button id="result-yes" hidden>Yes</button><button id="result-ok" onclick="closeResult()">OK</button></div></div></div>
 <p id="hint" hidden>Esc · menu</p><script>
 // This screen has no keyboard. While setup is unfinished it says what to join
 // and where to go; the operator answers on a phone.
@@ -943,11 +955,27 @@ name:['Continue setup on your phone','Open the address below to name this projec
 permissions:['Continue setup on your phone','Open the address below to finish setup.']};
 let reloadMark,webWindow='null',home=false;
 const $=id=>document.getElementById(id);
-// A pressed tile always answers in large type: working, done, or what went wrong.
-const say=(text,kind)=>{const out=$('menu-result');if(!out)return;out.textContent=text;out.className=kind||'';};
-function menuAction(action){say('… Working','');
+// A pressed tile always answers in a pop-up: working, then done or what went wrong, with OK.
+// Big words, one short line: read from across a room on a tilted wall.
+const DOING={reload:'Restarting show',sync:'Getting latest show',update:'Checking for updates',reboot:'Restarting device'};
+const version=d=>(String(d).match(/[0-9a-f]{12}/)||[''])[0];
+const DONE={reload:()=>['Show restarted',''],sync:()=>['Checking now','The new show plays as soon as it arrives'],reboot:()=>['Restarting','Back in about a minute'],
+update:d=>/^updated/.test(d)?['Updated','Restarting the player'+(version(d)?' · '+version(d):'')]:['Up to date','Player '+version(d)]};
+let resultFrom=null;
+function showResult(state,title,detail,onYes){const box=$('result');if(!box)return;
+if(box.hidden)resultFrom=document.activeElement;box.hidden=false;box.className=state==='bad'||state==='warn'?state:'';
+$('result-icon').textContent=state==='busy'?'…':state==='bad'?'✕':state==='warn'?'!':'✓';$('result-title').textContent=title;$('result-detail').textContent=detail;
+const yes=$('result-yes'),ok=$('result-ok');yes.hidden=!onYes;yes.onclick=onYes||null;ok.textContent=onYes?'No':'OK';
+ok.hidden=state==='busy';if(state!=='busy')ok.focus?.();}
+// Stopping the show takes a yes; No is chosen, so a stray Enter changes nothing.
+const ASK={reboot:['Restart the device?','The show stops for about a minute'],exit:['Exit to desktop?','The Aether Map icon brings the show back']};
+function confirmAction(action){const [title,line]=ASK[action];showResult('warn',title,line,()=>{if(action==='exit'){closeResult();exitKiosk();}else menuAction(action);});}
+function closeResult(){const box=$('result');if(box)box.hidden=true;resultFrom?.focus?.();}
+const resultOpen=()=>$('result')&&!$('result').hidden;
+function menuAction(action){showResult('busy',DOING[action]||'Working','');
 fetch('/menu-action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})})
-.then(r=>r.json()).then(r=>say((r.ok?'✓ ':'✕ ')+(r.detail||''),r.ok?'ok':'bad')).catch(()=>say('✕ The player did not answer.','bad'));}
+.then(r=>r.json()).then(r=>{const [title,line]=r.ok&&DONE[action]?DONE[action](r.detail||''):['Didn\u2019t work',r.detail||''];showResult(r.ok?'ok':'bad',title,line);})
+.catch(()=>showResult('bad','No answer','Try again, or restart the device'));}
 const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';
 // Someone at the projector needs to know at a glance whether this device is healthy.
 function describe(m){if(!m)return'';return[
@@ -961,6 +989,7 @@ function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':
 // A key can arrive twice, from the keyboard device and from this page; act once.
 let lastKey={key:'',at:0};
 function pressed(key){const now=Date.now();if(key===lastKey.key&&now-lastKey.at<400)return;lastKey={key,at:now};
+if(key==='Escape'&&resultOpen()){closeResult();return;}
 if(key==='Escape'){home=!home;document.body.dataset.home=home?'1':'';
 // Open at once, over the show, with Play show chosen so Enter or Esc resumes it.
 if($('menu'))$('menu').hidden=!home;if(home){$('menu-play')?.focus?.();webWindow=JSON.stringify({window:null});
@@ -972,7 +1001,9 @@ catch{await new Promise(r=>setTimeout(r,2000));}}})(-1);
 // Without keyboard-device access (an older install), the focused page still hears keys.
 // Arrows move between the menu's tiles, three to a row, as on a TV remote.
 const MOVE={ArrowLeft:-1,ArrowRight:1,ArrowUp:-3,ArrowDown:3};
-const browserKey=e=>{if(home&&e.key in MOVE){const tiles=[...document.querySelectorAll('#menu-tiles button')],at=tiles.indexOf(document.activeElement);
+const browserKey=e=>{if(resultOpen()&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();
+const choices=[$('result-yes'),$('result-ok')].filter(b=>b&&!b.hidden);choices[(choices.indexOf(document.activeElement)+1)%choices.length]?.focus?.();return;}
+if(home&&e.key in MOVE&&!resultOpen()){const tiles=[...document.querySelectorAll('#menu-tiles button')],at=tiles.indexOf(document.activeElement);
 e.preventDefault();tiles[Math.min(tiles.length-1,Math.max(0,at<0?0:at+MOVE[e.key]))]?.focus();return;}
 if(e.repeat||!(e.key==='Escape'||e.key==='Insert'||/^F([1-9]|1[0-2])$/.test(e.key)))return;e.preventDefault();pressed(e.key);};
 document.addEventListener('keydown',browserKey,true);

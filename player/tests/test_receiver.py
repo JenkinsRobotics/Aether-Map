@@ -490,7 +490,7 @@ ESC_HARNESS = r'''
 const vm = require('node:vm');
 const script = require('node:fs').readFileSync(0, 'utf8');
 const els = {}, posts = [], polls = [];
-const el = id => els[id] ??= {id, style:{}, dataset:{}, textContent:'', hidden:false, removeAttribute() {}, setAttribute() {},
+const el = id => els[id] ??= {id, style:{}, dataset:{}, textContent:'', hidden:id==='result', removeAttribute() {}, setAttribute() {},
   getAttribute(name) { return this[name]; }, remove() { delete els[this.id]; },
   set src(v) { this._src = v; }, get src() { return this._src; }};
 let keys = [];
