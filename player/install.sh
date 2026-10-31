@@ -257,6 +257,7 @@ exec "${CHROMIUM_BIN}" \\
   "\${EXTRA[@]}" \\
   --user-data-dir="${INSTALL_DIR}/chromium-profile" \\
   --no-first-run \\
+  --password-store=basic \\
   --noerrdialogs \\
   --disable-infobars \\
   --disable-session-crashed-bubble \\

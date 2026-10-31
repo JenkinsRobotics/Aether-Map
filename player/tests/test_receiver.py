@@ -270,6 +270,7 @@ def test_web_window_opens_over_its_surface_and_is_replaced_only_when_it_changes(
     assert launch[:6] == ["systemd-run", "--user", "--unit=aether-web", "--collect", "--quiet", "--"]
     assert "--app=https://www.disneyplus.com/" in launch and "--window-position=200,100" in launch
     assert "--window-size=960,540" in launch and "--ozone-platform=x11" in launch and "--mute-audio" not in launch
+    assert "--password-store=basic" in launch  # no keyring prompt on the projector
     calls.clear()
     player.web_window({}, dict(WANTED))
     assert calls == [["systemctl", "--user", "is-active", "--quiet", "aether-web"]]
@@ -314,6 +315,32 @@ def test_only_the_kiosk_on_this_pi_can_open_a_web_window(kiosk, monkeypatch):
     with pytest.raises(HTTPError) as invalid:
         post({"window": {**WANTED, "url": "http://plain.test/"}})
     assert invalid.value.code == 400
+
+
+def test_the_home_screen_exits_to_the_desktop_only_for_the_kiosk_on_this_pi(kiosk, monkeypatch):
+    url, _config, _requests = kiosk
+    calls = _web_calls(monkeypatch)
+    post = lambda **headers: urlopen(Request(url + "/kiosk-exit", data=b"{}", method="POST", headers={"Content-Type": "application/json", **headers}))
+    assert json.load(post()) == {"ok": True}
+    assert ["systemctl", "--user", "stop", "aether-kiosk.service"] in calls
+    assert ["systemctl", "--user", "stop", "aether-web"] in calls
+    calls.clear()
+    with pytest.raises(HTTPError) as refused:
+        post(Origin="https://evil.test")
+    assert refused.value.code == 403 and calls == []
+
+
+def test_the_desktop_gets_a_way_back_and_chromium_stops_asking_for_a_keyring(tmp_path):
+    install, home = tmp_path / "opt", tmp_path / "home"
+    install.mkdir()
+    (install / "kiosk.sh").write_text('exec chromium \\\n  --kiosk "$URL" \\\n  --no-first-run \\\n  --noerrdialogs\n')
+    player.prepare_desktop(home, install)
+    player.prepare_desktop(home, install)
+    kiosk = (install / "kiosk.sh").read_text()
+    assert kiosk.count("--password-store=basic") == 1 and "--no-first-run \\\n  --password-store=basic \\\n  --noerrdialogs" in kiosk
+    for entry in (home / "Desktop/aether-map.desktop", home / ".local/share/applications/aether-map.desktop"):
+        assert "Exec=systemctl --user restart aether-kiosk.service" in entry.read_text()
+        assert entry.stat().st_mode & 0o111
 
 
 def test_kiosk_forwards_the_shows_web_window_to_the_player():
@@ -459,10 +486,10 @@ const poll = async () => { const fn = polls.shift(); fn(); await tick(); };
   vm.runInNewContext(script, context); await tick();
   const before = !!els['saved-show'];
   keys.shift()({id: 1, key: 'Escape'}); await tick(); await poll();
-  const stopped = {frame: !!els['saved-show'], status: els.status.textContent, name: els.detail.textContent, web: posts.at(-1)};
+  const stopped = {frame: !!els['saved-show'], status: els.status.textContent, name: els.detail.textContent, web: posts.at(-1), menu: !els.menu.hidden};
   await new Promise(r => setTimeout(r, 450));
   keys.shift()({id: 2, key: 'Escape'}); await tick(); await poll();
-  const resumed = !!els['saved-show'];
+  const resumed = !!els['saved-show'] && els.menu.hidden;
   // The same press also reaching the page counts once; a keyboard with no device access still works.
   context.keydown({key: 'Escape', preventDefault() {}}); await poll();
   const deduped = !!els['saved-show'];
@@ -482,7 +509,7 @@ def test_escape_on_the_player_keyboard_stops_the_show_for_the_home_screen_and_ba
     assert json.loads(result.stdout.strip().splitlines()[-1]) == {
         "before": True,
         "stopped": {"frame": False, "status": "Show stopped. Press Esc to start it again.", "name": "Porch",
-                    "web": ["/web-window", {"window": None}]},
+                    "web": ["/web-window", {"window": None}], "menu": True},
         "resumed": True, "deduped": True, "pageStops": True}
 
 

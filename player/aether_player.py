@@ -466,6 +466,38 @@ def _valid_web_window(wanted) -> dict | None:
     return {"url": url, **rect}
 
 
+# Chromium otherwise asks on the projector to create a password keyring, which
+# nobody at a projector wants and which blocks the screen until answered.
+NO_KEYRING = "--password-store=basic"
+DESKTOP_ENTRY = """[Desktop Entry]
+Type=Application
+Name=Aether Map
+Comment=Return to the show on this projector
+Exec=systemctl --user restart aether-kiosk.service
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;
+"""
+
+
+def prepare_desktop(home: Path | None = None, install_dir: Path | None = None) -> None:
+    """Make the desktop a way back to the show, on devices installed before these
+    existed too: a launcher on the desktop and in the menu, and no keyring prompt."""
+    home, install_dir = Path(home or Path.home()), Path(install_dir or INSTALL_DIR)
+    try:
+        kiosk = install_dir / "kiosk.sh"
+        text = kiosk.read_text() if kiosk.is_file() else ""
+        if text and NO_KEYRING not in text and "  --no-first-run \\\n" in text:
+            kiosk.write_text(text.replace("  --no-first-run \\\n", f"  --no-first-run \\\n  {NO_KEYRING} \\\n", 1))
+        for entry in (home / "Desktop" / "aether-map.desktop", home / ".local/share/applications/aether-map.desktop"):
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            if not entry.is_file() or entry.read_text() != DESKTOP_ENTRY:
+                entry.write_text(DESKTOP_ENTRY)
+            entry.chmod(0o755)
+    except OSError as error:
+        log(f"desktop launcher not written ({error})")
+
+
 def _user_systemctl(*argv: str) -> subprocess.CompletedProcess:
     env = {**os.environ}
     env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
@@ -490,7 +522,7 @@ def web_window(config: dict, wanted) -> None:
             # X11 is the protocol that lets a window choose its own position.
             "--ozone-platform=x11", f"--window-position={wanted['x']},{wanted['y']}",
             f"--window-size={wanted['width']},{wanted['height']}",
-            "--no-first-run", "--noerrdialogs", "--autoplay-policy=no-user-gesture-required"]
+            "--no-first-run", "--noerrdialogs", "--autoplay-policy=no-user-gesture-required", NO_KEYRING]
     if config.get("permissions", {}).get("play_audio") is False:
         argv.append("--mute-audio")
     log(f"web window {urlsplit(wanted['url']).hostname} at {wanted['x']},{wanted['y']} {wanted['width']}x{wanted['height']}")
@@ -843,9 +875,15 @@ body{display:grid;place-content:center;text-align:center;padding:3vh 5vw;box-siz
 #pairing-guidance{max-width:80vw;font-size:20px;overflow-wrap:anywhere}
 strong{font-size:64px;letter-spacing:4px}
 .detail{font:32px ui-monospace,monospace;color:#8ad;margin-top:8px}
+#menu button{font:28px system-ui;padding:16px 32px;margin:8px;border-radius:12px;border:0;background:#1f6feb;color:#fff;cursor:pointer}
+#menu button+button{background:#333}.keys{font-size:18px;color:#aaa}
+#hint{position:fixed;right:24px;bottom:16px;z-index:5;margin:0;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.6);font-size:18px}
 </style></head><body><h1>Aether Map</h1><strong id="code"></strong>
 <p id="status">Starting…</p><p id="detail" class="detail"></p>
-<img id="pairing-qr" hidden alt="Scan to pair this player"/><p id="pairing-guidance" hidden></p><script>
+<img id="pairing-qr" hidden alt="Scan to pair this player"/><p id="pairing-guidance" hidden></p>
+<div id="menu" hidden><p><button onclick="pressed('Escape')">Play show</button> <button onclick="exitKiosk()">Exit to desktop</button></p>
+<p class="keys">Esc menu · Insert live windows · F1–F12 scenes · the Aether Map icon on the desktop returns here</p></div>
+<p id="hint" hidden>Esc · menu</p><script>
 // This screen has no keyboard. While setup is unfinished it says what to join
 // and where to go; the operator answers on a phone.
 const SAY={wifi:['Set up this projector','Join the Wi-Fi network below, then open the address in a browser.'],
@@ -853,6 +891,7 @@ server:['Continue setup on your phone','Open the address below to point this pro
 name:['Continue setup on your phone','Open the address below to name this projector.'],
 permissions:['Continue setup on your phone','Open the address below to finish setup.']};
 let reloadMark,webWindow='null',home=false;
+function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
 // The show reports its web window; the player opens it over that rectangle.
 // Hotkeys arrive the moment they are pressed; the show picks the scene.
 // A key can arrive twice, from the keyboard device and from this page; act once.
@@ -898,6 +937,7 @@ if(!qr.hidden){
 }else{qr.removeAttribute('src');guidance.textContent=s.pairingMessage||'';}
 
 if(step!=='done' || !s.ready || !s.claimed)document.getElementById('saved-show')?.remove();
+document.getElementById('menu').hidden=!(step==='done'&&s.ready&&s.claimed&&home);
 if(step!=='done'){
   document.querySelector('h1').textContent=SAY[step][0];
   code.textContent=step==='wifi'&&s.setup.hotspot?s.setup.setup_ssid:'';
@@ -916,7 +956,9 @@ if(step!=='done'){
     // Keys typed while the show itself has focus.
     frame.addEventListener?.('load',()=>{try{frame.contentWindow.addEventListener('keydown',browserKey,true);}catch{}});
     frame.allow='autoplay';frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;background:black';
-    document.body.append(frame);}
+    document.body.append(frame);
+    // Say once where the menu is, then get out of the picture.
+    const hint=document.getElementById('hint');hint.hidden=false;setTimeout(()=>{hint.hidden=true;},6000);}
   // Retain the latest release without restarting a saved show behind live video.
   if(document.body.dataset.liveCast==='playing'){
     frame.dataset.resume=url;
@@ -1019,6 +1061,15 @@ class ShowHandler(SimpleHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError):
                 self.send_error(400)
                 return
+            self._json({"ok": True})
+            return
+        if path == "/kiosk-exit":
+            # The home screen's way to the desktop; the launcher there brings it back.
+            if not self._local() or not self._same_origin():
+                self.send_error(403)
+                return
+            web_window(self.config, None)
+            _user_systemctl("systemctl", "--user", "stop", "aether-kiosk.service")
             self._json({"ok": True})
             return
         if path == "/web-window":
@@ -1192,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
         pull_show(config)
         return 0
 
+    prepare_desktop()
     stop = threading.Event()
     threading.Thread(target=sync_forever, args=(config, stop), daemon=True).start()
     threading.Thread(target=watch_keyboards, args=(stop,), daemon=True).start()

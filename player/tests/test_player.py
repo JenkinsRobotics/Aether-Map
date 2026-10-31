@@ -299,7 +299,7 @@ def test_kiosk_reloads_only_when_release_or_output_changes():
 const vm = require('node:vm'), assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(0, 'utf8');
 let state = {ready:true, claimed:true, generation:'first', outputID:'wall'}, frames = 0, navigations = [];
-const elements = {code:{},status:{},detail:{},'pairing-qr':{removeAttribute(){}},'pairing-guidance':{}};
+const elements = {code:{},status:{},detail:{},'pairing-qr':{removeAttribute(){}},'pairing-guidance':{},menu:{},hint:{}};
 const context = {
   fetch: async () => ({json: async () => state}), setTimeout: () => {},
   window: {dispatchEvent() {}, addEventListener() {}}, CustomEvent: class {}, encodeURIComponent,
