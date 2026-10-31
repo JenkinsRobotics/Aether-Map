@@ -85,7 +85,12 @@ export function OutputProperties({ show, output, workspace = 'mapping', size = s
         ? <Button onClick={stopLiveEdit}>End live</Button>
         : <Button primary disabled={!documentID || !online(device)} onClick={() => void (async () => {
           setLiveError('');
-          try { if (device.document !== documentID) await devices.assign(device.id, documentID); startLiveEdit(device.id, show); }
+          try {
+            // A player that predates its render report also predates live editing: update it first.
+            if (device.status && device.status.render === undefined) await devices.command(device.id, 'update');
+            if (device.document !== documentID) await devices.assign(device.id, documentID);
+            startLiveEdit(device.id, show);
+          }
           catch (problem) { setLiveError((problem as Error).message); }
         })()}>Go live on {device.name}</Button>}</InspectorActions>}
       {device && !documentID && <p className="map-hint">Save the show to Studio to stream it to this player.</p>}

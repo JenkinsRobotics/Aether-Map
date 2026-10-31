@@ -2,9 +2,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const device = { id: 'pi', name: 'raspberrypi2', mine: true, claimed: true, document: 'other', seen: 0 };
+const device: Record<string, unknown> = { id: 'pi', name: 'raspberrypi2', mine: true, claimed: true, document: 'other', seen: 0 };
 vi.mock('../use-map-devices', () => ({ useMapDevices: () => ({ list: [device], online: () => true }) }));
-vi.mock('../api', () => ({ devices: { assign: vi.fn(async () => ({ device_id: 'pi' })) } }));
+vi.mock('../api', () => ({ devices: { assign: vi.fn(async () => ({ device_id: 'pi' })), command: vi.fn(async () => ({ id: 'c' })) } }));
 vi.mock('../live/live-edit', () => ({ startLiveEdit: vi.fn(), stopLiveEdit: vi.fn(), useLiveEdit: () => null }));
 const { devices } = await import('../api');
 const { startLiveEdit } = await import('../live/live-edit');
@@ -31,4 +31,14 @@ it('asks for a saved show before streaming', () => {
   mount(null);
   expect((screen.getByRole('button', { name: 'Go live on raspberrypi2' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/Save the show to Studio/)).toBeTruthy();
+});
+
+it('updates a player too old for live editing before going live', async () => {
+  device.status = { model: 'Raspberry Pi 2' };
+  try {
+    mount('doc');
+    fireEvent.click(screen.getByRole('button', { name: 'Go live on raspberrypi2' }));
+    await waitFor(() => expect(startLiveEdit).toHaveBeenCalled());
+    expect(devices.command).toHaveBeenCalledWith('pi', 'update');
+  } finally { delete device.status; }
 });

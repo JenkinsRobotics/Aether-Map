@@ -10,9 +10,11 @@ type LiveEdit = { deviceID: string; status: CastStatus; error: string };
 let state: LiveEdit | null = null, controller: AbortController | null = null, text = '', view: OutputView = 'visualization';
 const watchers = new Set<() => void>(), edits = new Set<() => void>();
 const set = (next: LiveEdit | null) => { state = next; watchers.forEach(fn => fn()); };
-// The editor's view travels with the show: mapping paints every surface's grid
-// on the projector, as the monitor window does, so corners can be aligned.
-const encode = (show: MapShow) => `{"view":${JSON.stringify(view)},"show":${new TextDecoder().decode(serializeShow(show))}}`;
+// The editor's view travels as one extra field of the show itself: mapping
+// paints every surface's grid on the projector, as the monitor window does,
+// and a player whose renderer predates the field still reads the show and
+// switches to it at once.
+const encode = (show: MapShow) => `{"liveView":${JSON.stringify(view)},${new TextDecoder().decode(serializeShow(show)).trimStart().slice(1)}`;
 
 export const liveEditState = () => state;
 export function useLiveEdit() {
@@ -47,10 +49,6 @@ export function liveShowMessage(data: unknown): { show: MapShow; mapping: boolea
   const value = (data as { aetherLiveShow: unknown }).aetherLiveShow;
   if (value === null) return null;
   if (typeof value !== 'string') return undefined;
-  try {
-    const parsed = JSON.parse(value) as { view?: unknown; show?: unknown };
-    // A bare show is what an editor before the view field sends.
-    if (parsed && typeof parsed.show === 'object' && parsed.show) return { show: parseShow(JSON.stringify(parsed.show)), mapping: parsed.view === 'mapping' };
-    return { show: parseShow(value), mapping: false };
-  } catch { return undefined; }
+  try { return { show: parseShow(value), mapping: (JSON.parse(value) as { liveView?: unknown }).liveView === 'mapping' }; }
+  catch { return undefined; }
 }
