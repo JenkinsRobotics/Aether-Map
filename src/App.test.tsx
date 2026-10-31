@@ -498,6 +498,28 @@ describe("Aether Map", () => {
     expect(within(screen.getByRole('tablist', { name: 'Timelines' })).getAllByRole('tab').map(t => t.textContent)).toEqual(['Clip 1']);
   });
 
+  it("Content deletes timeline tracks from a right-click on the track and with the Delete key", () => {
+    render(<App />);
+    changeWorkspace('Content');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Timeline mode' }), { target: { value: 'advanced' } });
+    const region = () => screen.getByRole('region', { name: 'Timeline tracks' });
+    const headers = () => region().querySelectorAll('.map-track-header-content');
+    const addTrack = () => { fireEvent.contextMenu(headers()[0]); fireEvent.click(screen.getByRole('menuitem', { name: 'Add video track' })); };
+    const start = headers().length;
+    addTrack(); addTrack();
+    expect(headers()).toHaveLength(start + 2);
+    // Right-click a track: Delete track removes it.
+    fireEvent.contextMenu(headers()[headers().length - 2]);
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Delete track/ }));
+    expect(headers()).toHaveLength(start + 1);
+    // Pick a track, then the Delete key removes it.
+    const last = headers()[headers().length - 2].querySelector('.map-track-label') as HTMLElement;
+    fireEvent.click(last);
+    fireEvent.keyDown(last, { key: 'Delete' });
+    expect(headers()).toHaveLength(start);
+  }, 15000);
+
   it("Content's Visuals tab is the card list, and View in its right-click menu switches to the list", () => {
     render(<App />);
     changeWorkspace('Content');

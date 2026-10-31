@@ -1661,3 +1661,7 @@
 .map-deploy-steps li[data-state="active"] .map-deploy-mark { border-color: var(--aether-color-accent, #1f6feb); color: var(--aether-color-accent, #1f6feb); }
 .map-deploy-bar { height: 8px; border-radius: 4px; background: var(--aether-color-bg-hover, #333); overflow: hidden; margin-top: 8px; }
 .map-deploy-bar > div { height: 100%; background: var(--aether-color-accent, #1f6feb); transition: width .5s; }
+
+/* The Show preview's zoom, in the Mapping canvas's corner and style. */
+.map-show-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; z-index: 2; }
+.map-show-zoom button { min-width: 28px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--aether-color-bg-hover, #333); color: inherit; cursor: pointer; font: inherit; }

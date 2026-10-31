@@ -12,7 +12,8 @@ export function TimelineTrackHeader({ track, index, clips, targets, onSelect, on
   const audio = track.kind === 'audio', levels = useTrackLevels(), db = levels[track.id] ?? -60;
   const rename = () => { if (draft.trim() && draft !== track.name) onPatch({ name: draft.trim() }); setRenaming(false); };
   const visibility = `${track.enabled ? (audio ? 'Mute' : 'Hide') : (audio ? 'Unmute' : 'Show')} ${track.name}`;
-  return <div className="map-track-header-content">
+  // Right-click opens the same track menu as the ⋯ button.
+  return <div className="map-track-header-content" onContextMenu={e => { e.preventDefault(); onMenu(e); }}>
     <div className="map-track-identity">
       <span className={`map-track-badge ${audio ? 'is-audio' : ''}`} title={audio ? 'Audio track' : 'Video track'}>{audio ? 'A' : 'V'}{index}</span>
       {renaming ? <TextField aria-label="Track name" autoFocus value={draft} onChange={e => setDraft(e.target.value)} onBlur={rename} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(false); }} /> :

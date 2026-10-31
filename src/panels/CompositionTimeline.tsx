@@ -52,6 +52,11 @@ export function CompositionTimeline({ show, trackID, onTrack, onEdit, onDropPool
   const contextTrack = tracks.find(t => t.id === context?.trackID);
   const contextClip = clips.find(v => v.id === context?.clipID);
   const canEdit = contextClip ? clipEditable(show, contextClip.id) : false;
+  // A track goes with its clips; the last track of a kind stays, so there is somewhere to put the next clip.
+  // Only a track the operator picked, never the fallback shown when nothing is.
+  const picked = tracks.find(t => t.id === trackID);
+  const removable = (track: VisualTrack) => !track.locked && tracks.filter(t => (t.kind ?? 'video') === (track.kind ?? 'video')).length > 1;
+  const removeTrack = (track: VisualTrack) => onEdit(s => ({ ...s, tracks: s.tracks?.filter(t => t.id !== track.id), visuals: s.visuals?.filter(v => v.trackID !== track.id) }));
   const action = (id: string) => {
     if (id === 'add-video' || id === 'add-audio') add(id === 'add-audio' ? 'audio' : 'video');
     else if (id === 'paste') paste(contextTrack);
@@ -66,7 +71,7 @@ export function CompositionTimeline({ show, trackID, onTrack, onEdit, onDropPool
       else if (!contextTrack.locked) {
         if (id === 'track-enabled') patch(contextTrack.id, { enabled: !contextTrack.enabled });
         if (id === 'track-forward' || id === 'track-backward') onEdit(s => reorderTimelineTrack(s, contextTrack.id, (id === 'track-forward' ? 1 : -1) * (contextTrack.kind === 'audio' ? -1 : 1)));
-        if (id === 'track-remove' && !clips.some(v => v.trackID === contextTrack.id)) onEdit(s => ({ ...s, tracks: s.tracks?.filter(t => t.id !== contextTrack.id) }));
+        if (id === 'track-remove' && removable(contextTrack)) removeTrack(contextTrack);
       }
     }
     setContext(null);
@@ -90,7 +95,7 @@ export function CompositionTimeline({ show, trackID, onTrack, onEdit, onDropPool
       { id: 'track-lock', label: contextTrack.locked ? 'Unlock track' : 'Lock track' },
       { id: 'track-forward', label: 'Move track up', disabled: contextTrack.locked || reorderTimelineTrack(show, contextTrack.id, contextTrack.kind === 'audio' ? -1 : 1) === show },
       { id: 'track-backward', label: 'Move track down', disabled: contextTrack.locked || reorderTimelineTrack(show, contextTrack.id, contextTrack.kind === 'audio' ? 1 : -1) === show },
-      { id: 'track-remove', label: 'Remove empty track', disabled: contextTrack.locked || clips.some(v => v.trackID === contextTrack.id) || tracks.filter(t => (t.kind ?? 'video') === (contextTrack.kind ?? 'video')).length <= 1 },
+      { id: 'track-remove', label: clips.some(v => v.trackID === contextTrack.id) ? 'Delete track and its clips' : 'Delete track', shortcut: 'Delete', danger: true, disabled: !removable(contextTrack) },
     ] : []),
   ];
   return <section ref={host} className={`map-composition-timeline ${advanced ? 'is-advanced' : 'is-standard'}`} aria-label="Timeline tracks"
@@ -98,6 +103,8 @@ export function CompositionTimeline({ show, trackID, onTrack, onEdit, onDropPool
       if ((event.target as Element).closest('.map-timeline-automation,.map-automation-lane,.map-automation-label')) return;
       if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return;
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedClip) { event.preventDefault(); event.stopPropagation(); onEdit(s => editTimelineClip(s, selectedClip.id, 'delete')); }
+      // A selected track with no clip selected: Delete removes the track.
+      else if ((event.key === 'Delete' || event.key === 'Backspace') && picked && removable(picked)) { event.preventDefault(); event.stopPropagation(); removeTrack(picked); }
     }}>
     <div className="map-timeline-work-area">
     <ClipTimeline {...timeline} advanced={advanced} visualTracks

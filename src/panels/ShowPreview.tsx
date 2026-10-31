@@ -25,6 +25,17 @@ export function ShowPreview({ show, output, urls, timeS, playing, scenePreview =
   const motionInputs=useVisualMotionInputs();
   const host = useRef<HTMLDivElement>(null), raster = useRef<HTMLDivElement>(null), flat = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
+  // Zoom around the fitted picture, as the Mapping canvas zooms: 1 is fit.
+  const [zoom, setZoom] = useState(1);
+  const zoomBy = (factor: number) => setZoom(z => Math.min(8, Math.max(.1, z * factor)));
+  useEffect(() => {
+    const node = host.current;
+    if (!node || focus) return;
+    // Not React's onWheel: that listener is passive and could not stop the page scrolling.
+    const wheel = (event: WheelEvent) => { event.preventDefault(); zoomBy(Math.exp(-event.deltaY / (event.ctrlKey || event.metaKey ? 100 : 250))); };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => node.removeEventListener('wheel', wheel);
+  }, [focus]);
   useEffect(() => {
     const node = host.current!;
     const observer = new ResizeObserver(() => setSize({ width: node.clientWidth, height: node.clientHeight }));
@@ -68,11 +79,19 @@ export function ShowPreview({ show, output, urls, timeS, playing, scenePreview =
     const r = raster.current!.getBoundingClientRect(), k = r.width / logical.width;
     return project(solveHomography(corners, quadCorners(frame)), [(x - r.left) / k, (y - r.top) / k]) as [number, number];
   };
-  const k = Math.min(size.width / logical.width, size.height / logical.height);
+  const k = Math.min(size.width / logical.width, size.height / logical.height) * zoom;
+  const zoomed = { width: size.width * zoom, height: size.height * zoom };
   return <div className="map-show-preview" ref={host} aria-label="Show output preview">
-    <div ref={raster} className="map-show-raster" style={{ width: logical.width, height: logical.height, transform: cropTransform(crop, size), clipPath: `polygon(${crop.xPx}px ${crop.yPx}px, ${crop.xPx+crop.widthPx}px ${crop.yPx}px, ${crop.xPx+crop.widthPx}px ${crop.yPx+crop.heightPx}px, ${crop.xPx}px ${crop.yPx+crop.heightPx}px)` }}>
+    <div ref={raster} className="map-show-raster" style={{ width: logical.width, height: logical.height,
+      transform: `translate(${(size.width - zoomed.width) / 2}px, ${(size.height - zoomed.height) / 2}px) ${cropTransform(crop, zoomed)}`, clipPath: `polygon(${crop.xPx}px ${crop.yPx}px, ${crop.xPx+crop.widthPx}px ${crop.yPx}px, ${crop.xPx+crop.widthPx}px ${crop.yPx+crop.heightPx}px, ${crop.xPx}px ${crop.yPx+crop.heightPx}px)` }}>
       {content}
       {handles({ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: cssMatrix3d(solveHomography(quadCorners([0, 0, frame[2], frame[3]]), corners)) }, toLocal, 1 / Math.max(k, 1e-6))}
+    </div>
+    <div className="map-zoom map-show-zoom" role="group" aria-label="Preview zoom" onPointerDown={event => event.stopPropagation()}>
+      <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>−</button>
+      <span className="map-zoom-value">{Math.round(zoom * 100)}%</span>
+      <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
+      <button type="button" onClick={() => setZoom(1)}>Fit</button>
     </div>
   </div>;
 }

@@ -62,6 +62,9 @@ command -v python3 >/dev/null || MISSING+=(python3)
 command -v curl >/dev/null || MISSING+=(curl)
 command -v nmcli >/dev/null || MISSING+=(network-manager)
 command -v avahi-daemon >/dev/null || MISSING+=(avahi-daemon)
+# The native player: VLC plays baked shows and Tk draws the menu, no browser needed.
+command -v cvlc >/dev/null || MISSING+=(vlc)
+python3 -c "import tkinter" 2>/dev/null || MISSING+=(python3-tk)
 CHROMIUM_PKG="chromium"
 if ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
   apt-cache show chromium >/dev/null 2>&1 || CHROMIUM_PKG="chromium-browser"
