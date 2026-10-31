@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "map",
   "entry": "runner.mjs",
-  "sha256": "02e99b9c043b11cfe7567ca6cee93957f2a740b76ae831d1c9b076882bdfafe3",
+  "sha256": "260028875d9020414df2894c02fcece2e341a8764d462e07ae3497ad321a99b4",
   "commands": [
     {
       "id": "map.show.inspect",

@@ -19296,10 +19296,57 @@ function migrateTimelinesToClips(show) {
 	} : show;
 }
 //#endregion
+//#region src/mask/fit-outline.ts
+var EPS = .5;
+/**
+* A rectangle is a starting outline, not a limit: when its edited outline
+* reaches past the rectangle, the rectangle grows to hold it, so the picture
+* fills the whole outline and the outline cuts it to shape, as a pen-drawn
+* surface does. It only grows, so an outline drawn inside its rectangle keeps
+* its framing.
+* ponytail: unwarped rectangles only; a perspective-warped quad would need its homography extended.
+*/
+function fitQuadToOutline(surface) {
+	if (!surface.masks.length) return surface;
+	const corners = surface.corners, [a, b, c, d] = corners;
+	if (!(Math.abs(a[1] - b[1]) < EPS && Math.abs(d[1] - c[1]) < EPS && Math.abs(a[0] - d[0]) < EPS && Math.abs(b[0] - c[0]) < EPS)) return surface;
+	const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+	const points = clipShapes(surface).flat();
+	const left = Math.min(...xs, ...points.map((p) => p[0])), right = Math.max(...xs, ...points.map((p) => p[0]));
+	const top = Math.min(...ys, ...points.map((p) => p[1])), bottom = Math.max(...ys, ...points.map((p) => p[1]));
+	if (left > Math.min(...xs) - EPS && right < Math.max(...xs) + EPS && top > Math.min(...ys) - EPS && bottom < Math.max(...ys) + EPS) return surface;
+	const midX = (Math.min(...xs) + Math.max(...xs)) / 2, midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+	return {
+		...surface,
+		corners: corners.map(([x, y]) => [x <= midX ? left : right, y <= midY ? top : bottom])
+	};
+}
+function fitOutlines(show) {
+	let changed = false;
+	const fit = (surfaces) => surfaces.map((surface) => {
+		const next = fitQuadToOutline(surface);
+		if (next !== surface) changed = true;
+		return next;
+	});
+	const scenes = show.scenes.map((scene) => {
+		const surfaces = fit(scene.surfaces);
+		return surfaces.some((s, i) => s !== scene.surfaces[i]) ? {
+			...scene,
+			surfaces
+		} : scene;
+	});
+	const unassignedSurfaces = fit(show.unassignedSurfaces);
+	return changed ? {
+		...show,
+		scenes,
+		unassignedSurfaces
+	} : show;
+}
+//#endregion
 //#region src/normalize-document.ts
 /** One document upgrade path for editor opening, edits and saved-file agents. */
 function normalizeDocument(show) {
-	return migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))));
+	return fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show))))))))));
 }
 //#endregion
 //#region src/features/bundled-loops.ts

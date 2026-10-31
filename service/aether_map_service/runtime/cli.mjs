@@ -18047,10 +18047,132 @@ function migrateTimelinesToClips(show) {
 	} : show;
 }
 //#endregion
+//#region src/homography.ts
+/**
+* Solve the homography carrying the four `src` corners onto the four `dst`
+* corners. Eight unknowns, eight equations, Gaussian elimination with partial
+* pivoting.
+*/
+function solveHomography(src, dst) {
+	const a = [];
+	for (let i = 0; i < 4; i += 1) {
+		const [x, y] = src[i];
+		const [u, v] = dst[i];
+		a.push([
+			x,
+			y,
+			1,
+			0,
+			0,
+			0,
+			-u * x,
+			-u * y,
+			u
+		]);
+		a.push([
+			0,
+			0,
+			0,
+			x,
+			y,
+			1,
+			-v * x,
+			-v * y,
+			v
+		]);
+	}
+	for (let col = 0; col < 8; col += 1) {
+		let pivot = col;
+		for (let row = col + 1; row < 8; row += 1) if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
+		if (Math.abs(a[pivot][col]) < 1e-12) throw new Error("Cannot solve a degenerate quad: at least three corners are collinear or coincident.");
+		[a[col], a[pivot]] = [a[pivot], a[col]];
+		const lead = a[col][col];
+		for (let k = col; k < 9; k += 1) a[col][k] /= lead;
+		for (let row = 0; row < 8; row += 1) {
+			if (row === col) continue;
+			const factor = a[row][col];
+			if (factor === 0) continue;
+			for (let k = col; k < 9; k += 1) a[row][k] -= factor * a[col][k];
+		}
+	}
+	const h = a.map((row) => row[8]);
+	h.push(1);
+	if (h.some((value) => !Number.isFinite(value))) throw new Error("Cannot solve a degenerate quad: the solution diverged.");
+	return h;
+}
+/** Apply a homography to a single point. */
+function project(h, p) {
+	const [x, y] = p;
+	const w = h[6] * x + h[7] * y + 1;
+	return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
+}
+//#endregion
+//#region src/mask/clip.ts
+/**
+* How a surface is clipped.
+*
+* No mask shapes: the surface's own quad. One shape: a CSS `clip-path`
+* polygon, cheap and hardware-composited. Several: CSS cannot union polygons,
+* but an SVG `<clipPath>` with several `<polygon>`s can, so the wrapper
+* references one. `userSpaceOnUse` makes its coordinates output pixels — the
+* same space as the corners — because the wrapper spans the whole raster.
+*/
+function clipShapes(surface) {
+	const shapes = surface.masks.map((_, i) => sampleMask(surface, i)).filter((shape) => shape.length >= 3);
+	return shapes.length > 0 ? shapes : [surface.corners];
+}
+//#endregion
+//#region src/mask/fit-outline.ts
+var EPS = .5;
+/**
+* A rectangle is a starting outline, not a limit: when its edited outline
+* reaches past the rectangle, the rectangle grows to hold it, so the picture
+* fills the whole outline and the outline cuts it to shape, as a pen-drawn
+* surface does. It only grows, so an outline drawn inside its rectangle keeps
+* its framing.
+* ponytail: unwarped rectangles only; a perspective-warped quad would need its homography extended.
+*/
+function fitQuadToOutline(surface) {
+	if (!surface.masks.length) return surface;
+	const corners = surface.corners, [a, b, c, d] = corners;
+	if (!(Math.abs(a[1] - b[1]) < EPS && Math.abs(d[1] - c[1]) < EPS && Math.abs(a[0] - d[0]) < EPS && Math.abs(b[0] - c[0]) < EPS)) return surface;
+	const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+	const points = clipShapes(surface).flat();
+	const left = Math.min(...xs, ...points.map((p) => p[0])), right = Math.max(...xs, ...points.map((p) => p[0]));
+	const top = Math.min(...ys, ...points.map((p) => p[1])), bottom = Math.max(...ys, ...points.map((p) => p[1]));
+	if (left > Math.min(...xs) - EPS && right < Math.max(...xs) + EPS && top > Math.min(...ys) - EPS && bottom < Math.max(...ys) + EPS) return surface;
+	const midX = (Math.min(...xs) + Math.max(...xs)) / 2, midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+	return {
+		...surface,
+		corners: corners.map(([x, y]) => [x <= midX ? left : right, y <= midY ? top : bottom])
+	};
+}
+function fitOutlines(show) {
+	let changed = false;
+	const fit = (surfaces) => surfaces.map((surface) => {
+		const next = fitQuadToOutline(surface);
+		if (next !== surface) changed = true;
+		return next;
+	});
+	const scenes = show.scenes.map((scene) => {
+		const surfaces = fit(scene.surfaces);
+		return surfaces.some((s, i) => s !== scene.surfaces[i]) ? {
+			...scene,
+			surfaces
+		} : scene;
+	});
+	const unassignedSurfaces = fit(show.unassignedSurfaces);
+	return changed ? {
+		...show,
+		scenes,
+		unassignedSurfaces
+	} : show;
+}
+//#endregion
 //#region src/normalize-document.ts
 /** One document upgrade path for editor opening, edits and saved-file agents. */
 function normalizeDocument(show) {
-	return migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))));
+	return fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show))))))))));
 }
 //#endregion
 //#region service/aether_map_service/automation-commands.json
@@ -18324,81 +18446,6 @@ function rotateLayer(surface, degrees, timeS, context) {
 	const visible = animateSurface(surface, timeS, context), b = boundsOf(visible.corners);
 	const cx = b.x + b.width / 2, cy = b.y + b.height / 2, r = degrees * Math.PI / 180;
 	return geometryFromVisible(surface, mapGeometry(visible, ([x, y]) => [cx + (x - cx) * Math.cos(r) - (y - cy) * Math.sin(r), cy + (x - cx) * Math.sin(r) + (y - cy) * Math.cos(r)]), timeS, context);
-}
-//#endregion
-//#region src/homography.ts
-/**
-* Solve the homography carrying the four `src` corners onto the four `dst`
-* corners. Eight unknowns, eight equations, Gaussian elimination with partial
-* pivoting.
-*/
-function solveHomography(src, dst) {
-	const a = [];
-	for (let i = 0; i < 4; i += 1) {
-		const [x, y] = src[i];
-		const [u, v] = dst[i];
-		a.push([
-			x,
-			y,
-			1,
-			0,
-			0,
-			0,
-			-u * x,
-			-u * y,
-			u
-		]);
-		a.push([
-			0,
-			0,
-			0,
-			x,
-			y,
-			1,
-			-v * x,
-			-v * y,
-			v
-		]);
-	}
-	for (let col = 0; col < 8; col += 1) {
-		let pivot = col;
-		for (let row = col + 1; row < 8; row += 1) if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
-		if (Math.abs(a[pivot][col]) < 1e-12) throw new Error("Cannot solve a degenerate quad: at least three corners are collinear or coincident.");
-		[a[col], a[pivot]] = [a[pivot], a[col]];
-		const lead = a[col][col];
-		for (let k = col; k < 9; k += 1) a[col][k] /= lead;
-		for (let row = 0; row < 8; row += 1) {
-			if (row === col) continue;
-			const factor = a[row][col];
-			if (factor === 0) continue;
-			for (let k = col; k < 9; k += 1) a[row][k] -= factor * a[col][k];
-		}
-	}
-	const h = a.map((row) => row[8]);
-	h.push(1);
-	if (h.some((value) => !Number.isFinite(value))) throw new Error("Cannot solve a degenerate quad: the solution diverged.");
-	return h;
-}
-/** Apply a homography to a single point. */
-function project(h, p) {
-	const [x, y] = p;
-	const w = h[6] * x + h[7] * y + 1;
-	return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
-}
-//#endregion
-//#region src/mask/clip.ts
-/**
-* How a surface is clipped.
-*
-* No mask shapes: the surface's own quad. One shape: a CSS `clip-path`
-* polygon, cheap and hardware-composited. Several: CSS cannot union polygons,
-* but an SVG `<clipPath>` with several `<polygon>`s can, so the wrapper
-* references one. `userSpaceOnUse` makes its coordinates output pixels — the
-* same space as the corners — because the wrapper spans the whole raster.
-*/
-function clipShapes(surface) {
-	const shapes = surface.masks.map((_, i) => sampleMask(surface, i)).filter((shape) => shape.length >= 3);
-	return shapes.length > 0 ? shapes : [surface.corners];
 }
 //#endregion
 //#region src/group-interaction.ts
