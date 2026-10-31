@@ -46,7 +46,14 @@ export function displayState(status: DeviceStatus): string | null {
 export function downloadState(status: DeviceStatus): string | null {
   const d = status.download;
   if (!d) return null;
+  if (d.kind === 'player') return `Updating the player · file ${(d.done ?? 0) + 1} of ${d.total}`;
   return `Downloading the show · ${d.name} · ${d.done_mb}${d.total_mb ? ` of ${d.total_mb}` : ''} MB`;
+}
+
+/** Which projector app the player runs, so an update's effect is visible here. */
+export function playerKind(status: DeviceStatus): string | null {
+  if (status.native === undefined) return null;
+  return status.native ? 'Native player · plays baked video, no browser' : `Browser player${status.kiosk_note ? ` · ${status.kiosk_note}` : ''}`;
 }
 
 export function DeviceRemote({ device, send }: {
@@ -72,6 +79,7 @@ export function DeviceRemote({ device, send }: {
   return (
     <>
       <div className="map-device-meta" aria-label={`${device.name} details`}>{details(status)}</div>
+      {playerKind(status) && <p className="map-hint">{playerKind(status)}</p>}
       {downloadState(status) && <p role="status" className="map-hint">{downloadState(status)}</p>}
       {displayState(status) && <p className="map-hint" aria-label={`${device.name} display`}>{displayState(status)}</p>}
       {status.last_error && <p className="map-hint">{status.last_error}</p>}

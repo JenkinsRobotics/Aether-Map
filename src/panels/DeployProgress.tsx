@@ -10,16 +10,20 @@ export function deploySteps(device: MapDevice, documentID: string, revision: num
   const status = device.status, download = status?.download;
   const received = !!status && status.show.id === documentID && (revision == null || (status.show.revision ?? 0) >= revision) && !download;
   const render = status?.render;
-  const drawing = received && !!render && render.age_s < 60 && render.fps > 0;
+  const native = received && !!status?.playing;
+  const drawing = native || (received && !!render && render.age_s < 60 && render.fps > 0);
   const seen = Math.max(0, Math.round(nowS - device.seen));
   return [
     { label: `Sent to ${device.name}`, state: 'done' },
-    download
+    download?.kind === 'player'
+      ? { label: 'Updating the player first', state: 'active', detail: `File ${(download.done ?? 0) + 1} of ${download.total}`,
+        percent: download.total ? Math.round((download.done ?? 0) / download.total * 100) : undefined }
+    : download
       ? { label: 'Downloading the show', state: 'active', detail: `${download.done_mb}${download.total_mb ? ` of ${download.total_mb}` : ''} MB`,
-        percent: download.total_mb ? Math.min(100, Math.round(download.done_mb / download.total_mb * 100)) : undefined }
+        percent: download.total_mb ? Math.min(100, Math.round((download.done_mb ?? 0) / download.total_mb * 100)) : undefined }
       : received ? { label: 'Received by the player', state: 'done' }
         : { label: 'Waiting for the player to check in', state: 'active', detail: `Last heard from ${seen} s ago. Players check every 15 seconds.` },
-    drawing ? { label: 'Playing on the projector', state: 'done', detail: `${render!.fps} fps` }
+    drawing ? { label: 'Playing on the projector', state: 'done', detail: native ? 'Video playing in the native player' : `${render!.fps} fps` }
       : { label: 'Playing on the projector', state: received ? 'active' : 'waiting', detail: received ? 'Starting the show…' : undefined },
   ];
 }

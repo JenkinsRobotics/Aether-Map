@@ -201,6 +201,11 @@ it('says when a player is still downloading its show', async () => {
   const status = { show: { id: 'cube', revision: 4 } } as Parameters<typeof downloadState>[0];
   expect(downloadState(status)).toBeNull();
   expect(downloadState({ ...status, download: { name: 'm1.mp4', done_mb: 12.5, total_mb: 22.7 } })).toBe('Downloading the show · m1.mp4 · 12.5 of 22.7 MB');
+  expect(downloadState({ ...status, download: { name: 'player update', kind: 'player', done: 1, total: 3 } })).toBe('Updating the player · file 2 of 3');
+  const { playerKind } = await import('./DeviceRemote');
+  expect(playerKind(status)).toBeNull();
+  expect(playerKind({ ...status, native: true })).toMatch(/^Native player/);
+  expect(playerKind({ ...status, native: false, kiosk_note: 'native needs VLC (cvlc)' })).toBe('Browser player · native needs VLC (cvlc)');
 });
 
 it('updates every managed player at once', async () => {

@@ -17,4 +17,7 @@ it('follows a deployment from sent, through the download, to drawing on the proj
   const playing = deploySteps(device({ show: { id: 'doc', revision: 7 }, render: { fps: 24, webgl: false, error: '', age_s: 4 } }), 'doc', 7, 100);
   expect(states(playing)).toEqual(['done', 'done', 'done']);
   expect(playing[2].detail).toBe('24 fps');
+  const native = deploySteps(device({ show: { id: 'doc', revision: 7 }, playing: { video: 'm.mp4', age_s: 2 } }), 'doc', 7, 100);
+  expect(states(native)).toEqual(['done', 'done', 'done']);
+  expect(native[2].detail).toBe('Video playing in the native player');
 });

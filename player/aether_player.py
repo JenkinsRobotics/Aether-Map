@@ -433,8 +433,13 @@ def update_player(config: dict, directory: Path | None = None, force: bool = Fal
     if not force and config.get("permissions", {}).get("allow_updates", True) is False:
         return False
     fresh = {}
-    for name in PLAYER_FILES:
-        raw = request(config, "/api/map/" + name, auth=False, quiet=True)
+    try:
+        for index, name in enumerate(PLAYER_FILES):
+            DOWNLOAD.update(name="player update", done=index, total=len(PLAYER_FILES))
+            fresh[name] = request(config, "/api/map/" + name, auth=False, quiet=True)
+    finally:
+        DOWNLOAD.update(name="", done=0, total=0)
+    for name, raw in fresh.items():
         if not raw or len(raw) > 1024 * 1024:
             return False
         try:
@@ -442,7 +447,6 @@ def update_player(config: dict, directory: Path | None = None, force: bool = Fal
         except (SyntaxError, ValueError):
             log(f"refused player update: {name} is not valid Python")
             return False
-        fresh[name] = raw
     if b"def main(" not in fresh["aether_player.py"]:
         log("refused player update: aether_player.py has no entry point")
         return False
@@ -688,6 +692,8 @@ def device_status(config: dict) -> dict:
         "download": download_status(),
         # Plays baked video natively instead of rendering shows in a browser.
         "native": NATIVE_MARK in _text(str(INSTALL_DIR / "kiosk.sh")),
+        "kiosk_note": kiosk_mode()["note"],
+        "playing": native_playing(),
         "app_release": release.name if release != root else "",
         "show": {"id": config.get("document"), "revision": config.get("revision")},
         "uptime_s": int(time.monotonic() - STARTED),
@@ -730,9 +736,21 @@ def render_health():
 def download_status() -> dict | None:
     if not DOWNLOAD["name"]:
         return None
+    if DOWNLOAD["name"] == "player update":
+        return {"name": "player update", "kind": "player", "done": DOWNLOAD["done"], "total": DOWNLOAD["total"]}
     return {"name": DOWNLOAD["name"], "kind": "renderer" if DOWNLOAD["name"].endswith("-app.zip") else "media",
             "done_mb": round(DOWNLOAD["done"] / 1048576, 1),
             "total_mb": round(DOWNLOAD["total"] / 1048576, 1) if DOWNLOAD["total"] else None}
+
+
+# The native kiosk's report that VLC is on screen: its counterpart of render health.
+NATIVE_PLAYING = {"video": "", "at": 0.0}
+
+
+def native_playing() -> dict | None:
+    if not NATIVE_PLAYING["video"] or time.monotonic() - NATIVE_PLAYING["at"] > 60:
+        return None
+    return {"video": NATIVE_PLAYING["video"], "age_s": int(time.monotonic() - NATIVE_PLAYING["at"])}
 
 
 # When Studio last answered a check-in: the menu's "connected" is this, not a guess.
@@ -753,7 +771,7 @@ def menu_status(config: dict) -> dict:
         "contact_age_s": int(time.time() - contact) if contact else None,
         "show": config.get("show_name") or "", "revision": config.get("revision"),
         "address": local_address(config), "temperature_c": temperature,
-        "player_version": player_version(), "render": render_health(), "download": download_status(),
+        "player_version": player_version(), "render": render_health(), "download": download_status(), "kiosk": kiosk_mode(),
         "updated_age_s": int(time.time() - (config.get("last_update") or {}).get("at", 0)) if config.get("last_update") else None,
     }
 
@@ -1041,7 +1059,8 @@ function describe(m){if(!m)return'';return[
 (m.online?'● Connected to ':'○ Not connected to ')+(m.server||'Aether Studio')+(m.online||m.contact_age_s==null?'':' · last contact '+ago(m.contact_age_s))+(m.online?'':' · playing its saved copy'),
 'Show: '+(m.show||'none deployed')+(m.revision?' · revision '+m.revision:'')+(m.download?' · downloading '+m.download.done_mb+(m.download.total_mb?' of '+m.download.total_mb:'')+' MB':''),
 'Display: '+(m.render?m.render.fps+' fps'+(m.render.webgl?'':' · no WebGL')+(m.render.error?' · '+m.render.error:''):'no report yet'),
-'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version+(m.updated_age_s!=null?' (updated '+ago(m.updated_age_s)+')':'')].join('\\n');}
+'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version+(m.updated_age_s!=null?' (updated '+ago(m.updated_age_s)+')':''),
+...(m.kiosk?[(m.kiosk.mode==='native'?'Native player (no browser)':'Browser player')+(m.kiosk.note?' · '+m.kiosk.note:'')]:[])].join('\\n');}
 function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
 // The show reports its web window; the player opens it over that rectangle.
 // Hotkeys arrive the moment they are pressed; the show picks the scene.
@@ -1100,7 +1119,8 @@ if(step!=='done' || !s.ready || !s.claimed)document.getElementById('saved-show')
 if($('menu'))$('menu').hidden=!(step==='done'&&s.ready&&s.claimed&&home);
 if($('menu-status'))$('menu-status').textContent=describe(s.menu);
 const dl=s.menu&&s.menu.download,box=$('download');
-if(box){box.hidden=!dl;if(dl){const pct=dl.total_mb?Math.min(100,Math.round(dl.done_mb/dl.total_mb*100)):null;
+if(box){box.hidden=!dl;if(dl&&dl.kind==='player'){$('download-title').textContent='Updating the player';$('download-fill').style.width=Math.round(dl.done/dl.total*100)+'%';
+  $('download-detail').textContent='File '+(dl.done+1)+' of '+dl.total;}else if(dl){$('download-title').textContent='Downloading a new show';const pct=dl.total_mb?Math.min(100,Math.round(dl.done_mb/dl.total_mb*100)):null;
   $('download-fill').style.width=(pct??25)+'%';
   $('download-detail').textContent=(dl.kind==='renderer'?'Show player':'Video')+' \u00b7 '+dl.done_mb+(dl.total_mb?' of '+dl.total_mb:'')+' MB'+(pct!=null?' \u00b7 '+pct+'%':'');}}
 if($('menu-name'))$('menu-name').textContent=s.name||'';
@@ -1249,6 +1269,18 @@ class ShowHandler(SimpleHTTPRequestHandler):
             if after:
                 # After the answer, so the screen hears what is about to happen.
                 threading.Timer(1.0, after).start()
+            return
+        if path == "/native-playing":
+            if not self._local() or not self._same_origin():
+                self.send_error(403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                video = json.loads(self.rfile.read(length)).get("video") if 0 < length <= 1024 else None
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                video = None
+            NATIVE_PLAYING.update(video=Path(str(video)).name if video else "", at=time.monotonic())
+            self._json({"ok": True})
             return
         if path == "/kiosk-exit":
             # The home screen's way to the desktop; the launcher there brings it back.
@@ -1422,6 +1454,15 @@ def serve(config: dict) -> None:
 NATIVE_MARK = "# aether-native-kiosk"
 
 
+def kiosk_mode(install_dir: Path | None = None) -> dict:
+    """Which projector app this player runs, and why it is not native, for the menus."""
+    if NATIVE_MARK in _text(str(Path(install_dir or INSTALL_DIR) / "kiosk.sh")):
+        return {"mode": "native", "note": ""}
+    import importlib.util
+    missing = [what for what, ok in (("VLC (cvlc)", shutil.which("cvlc")), ("python3-tk", importlib.util.find_spec("_tkinter"))) if not ok]
+    return {"mode": "browser", "note": f"native needs {' and '.join(missing)}" if missing else "native starts after the next restart"}
+
+
 def native_kiosk_available() -> bool:
     import importlib.util
     return bool(shutil.which("cvlc")) and importlib.util.find_spec("_tkinter") is not None
@@ -1541,6 +1582,8 @@ class NativeKiosk:
             try:
                 status = self.call("/player-status")
                 status["cast"] = bool((self.call("/cast", timeout=4) if status.get("claimed") else {}).get("session"))
+                vlc = self.vlc
+                self.call("/native-playing", {"video": self.vlc_video if vlc and vlc.poll() is None else ""})
                 self.events.put(("status", status))
             except (OSError, ValueError):
                 pass
@@ -1694,13 +1737,15 @@ class NativeKiosk:
         (self.tiles[0] if screen == "menu" else self.tiles[2]).focus_set()
 
     def progress(self, download: dict):
-        done, total = download.get("done_mb") or 0, download.get("total_mb")
-        self.label("Downloading a new show", .04, pady=(0, 8))
+        player = download.get("kind") == "player"
+        done, total = (download.get("done", 0), download.get("total")) if player else (download.get("done_mb") or 0, download.get("total_mb"))
+        self.label("Updating the player" if player else "Downloading a new show", .04, pady=(0, 8))
         width = int(self.root.winfo_screenwidth() * .7)
         bar = self.tk.Canvas(self.frame, width=width, height=18, bg="#2a3142", highlightthickness=0)
         bar.pack(anchor="w")
         bar.create_rectangle(0, 0, int(width * min(1, done / total)) if total else width // 4, 18, fill="#1f6feb", width=0)
-        self.label(f"{'Show player' if download.get('kind') == 'renderer' else 'Video'} · {done}{f' of {total}' if total else ''} MB", .028, "#c9d2e0", pady=(8, 16))
+        detail = f"File {done + 1} of {total}" if player else f"{'Show player' if download.get('kind') == 'renderer' else 'Video'} · {done}{f' of {total}' if total else ''} MB"
+        self.label(detail, .028, "#c9d2e0", pady=(8, 16))
 
     def act(self, action: str):
         if action == "play":
@@ -1785,6 +1830,9 @@ def menu_lines(menu: dict) -> str:
              "Show: " + (menu.get("show") or "none deployed") + (f" · revision {menu['revision']}" if menu.get("revision") else ""),
              "Address " + (menu.get("address") or "unknown") + (f" · {menu['temperature_c']} °C" if menu.get("temperature_c") is not None else "")
              + f" · player {menu.get('player_version', '')}"]
+    kiosk = menu.get("kiosk") or {}
+    if kiosk:
+        lines.append(("Native player (no browser)" if kiosk.get("mode") == "native" else "Browser player") + (f" · {kiosk['note']}" if kiosk.get("note") else ""))
     return "\n".join(lines)
 
 

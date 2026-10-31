@@ -142,9 +142,13 @@ export interface DeviceStatus {
   /** The show page's own report; null until it sends one (older players omit it). */
   render?: { fps: number; webgl: boolean; error: string; age_s: number } | null;
   /** A show download in progress; the player checks in while it runs. */
-  download?: { name: string; done_mb: number; total_mb: number | null } | null;
+  download?: { name: string; kind?: 'media' | 'renderer' | 'player'; done_mb?: number; total_mb?: number | null; done?: number; total?: number } | null;
   /** Plays baked video in a native player instead of rendering shows in a browser. */
   native?: boolean;
+  /** Why a player is still on the browser player, when it is. */
+  kiosk_note?: string;
+  /** The native player's video on screen, reported while VLC runs. */
+  playing?: { video: string; age_s: number } | null;
 }
 
 export type DeviceCommandType = 'sync' | 'update' | 'restart' | 'reboot' | 'reload' | 'identify' | 'logs' | 'set_server' | 'set_permissions' | 'add_wifi';

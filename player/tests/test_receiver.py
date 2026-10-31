@@ -563,3 +563,14 @@ def test_the_show_page_reports_what_it_draws_and_status_carries_it(kiosk, monkey
         post({"fps": 24, "webgl": True, "error": ""}, Origin="https://evil.test")
     assert foreign.value.code == 403
     assert "aetherHealth" in player.PLAYER_START_PAGE
+
+
+def test_the_native_kiosk_reports_what_vlc_is_playing(kiosk, monkeypatch):
+    url, _config, _requests = kiosk
+    monkeypatch.setattr(player, "NATIVE_PLAYING", {"video": "", "at": 0.0})
+    post = lambda body: urlopen(Request(url + "/native-playing", data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"}))
+    assert player.native_playing() is None
+    assert json.load(post({"video": "/opt/show/.current/media/baked.mp4"})) == {"ok": True}
+    assert player.native_playing()["video"] == "baked.mp4"
+    post({"video": ""})
+    assert player.native_playing() is None
