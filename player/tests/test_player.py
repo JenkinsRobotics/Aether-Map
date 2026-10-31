@@ -384,3 +384,58 @@ def test_a_failed_deployment_keeps_finished_media_for_the_next_try(tmp_path, mon
     assert player.fetch_media(config, second, "first.mp4") and player.fetch_media(config, second, "second.mp4")
     assert asked.count("/api/map/media/first.mp4") == 1
     assert (second / "media" / "first.mp4").read_bytes() == b"bytes of /api/map/media/first.mp4"
+
+
+def _deployed(tmp_path, bake=True):
+    root = tmp_path / "release"
+    (root / "media").mkdir(parents=True)
+    (root / "media" / "baked.mp4").write_bytes(b"video")
+    scene = {"id": "halloween", "name": "Halloween", **({"bake": {"mediaId": "m-bake", "key": "k"}} if bake else {})}
+    (root / "layout.json").write_text(json.dumps({"outputs": [{"id": "o", "deviceId": "pi", "sceneId": "halloween"}], "scenes": [scene],
+        "media": [{"id": "m-bake", "file": "baked.mp4"}], "playback": {"mode": "loop"}}))
+    return root
+
+
+def test_the_native_kiosk_plays_this_players_baked_scene(tmp_path):
+    assert player.kiosk_playback(_deployed(tmp_path), "pi") == {"video": str(tmp_path / "release" / "media" / "baked.mp4"), "loop": True, "reason": ""}
+    unbaked = player.kiosk_playback(_deployed(tmp_path / "b", bake=False), "pi")
+    assert unbaked["video"] is None and "Bake video" in unbaked["reason"]
+    assert player.kiosk_playback(tmp_path / "nothing", "pi")["reason"].startswith("No show")
+
+
+def test_vlc_plays_fullscreen_and_hands_esc_to_the_menu():
+    argv = player.vlc_argv("/show/media/baked.mp4", loop=True, mute=False)
+    assert argv[0] == "cvlc" and "--fullscreen" in argv and "--loop" in argv and "--key-quit=Esc" in argv and argv[-1].endswith("baked.mp4")
+    held = player.vlc_argv("/v.mp4", loop=False, mute=True)
+    assert "--play-and-pause" in held and "--no-audio" in held and "--loop" not in held
+
+
+def test_the_native_kiosk_picks_its_screen_from_the_player_status():
+    ready = {"claimed": True, "setup": {"step": "done"}, "native": {"video": "/v.mp4"}}
+    assert player.kiosk_screen(ready, home=False, live=False) == "play"
+    assert player.kiosk_screen(ready, home=True, live=False) == "menu"
+    assert player.kiosk_screen(ready, home=False, live=True) == "live"
+    assert player.kiosk_screen({**ready, "native": {"video": None}}, home=False, live=False) == "message"
+    assert player.kiosk_screen({**ready, "claimed": False}, home=False, live=False) == "setup"
+
+
+def test_the_projector_switches_to_the_native_kiosk_only_when_it_can(tmp_path, monkeypatch):
+    kiosk = tmp_path / "kiosk.sh"
+    kiosk.write_text('#!/bin/bash\nexec chromium --kiosk "$URL"\n')
+    monkeypatch.setattr(player, "native_kiosk_available", lambda: False)
+    assert player.use_native_kiosk(tmp_path, 8777) is False and "chromium" in kiosk.read_text()
+    monkeypatch.setattr(player, "native_kiosk_available", lambda: True)
+    restarts = []
+    monkeypatch.setattr(player, "_user_systemctl", lambda *argv: restarts.append(argv))
+    assert player.use_native_kiosk(tmp_path, 8777) is True
+    assert restarts == [("systemctl", "--user", "restart", "aether-kiosk.service")]
+    text = kiosk.read_text()
+    assert player.NATIVE_MARK in text and "--kiosk 8777" in text and "kiosk-chromium.sh" in text
+    assert "chromium --kiosk" in (tmp_path / "kiosk-chromium.sh").read_text()
+    assert player.use_native_kiosk(tmp_path, 8777) is True and kiosk.read_text() == text
+
+
+def test_the_native_menu_words_its_status_like_the_browser_menu():
+    lines = player.menu_lines({"online": True, "server": "aetherstudio.local", "show": "Halloween projection", "revision": 3,
+                               "address": "10.25.0.58", "temperature_c": 50, "player_version": "abc123"}).split("\n")
+    assert lines == ["● Connected to aetherstudio.local", "Show: Halloween projection · revision 3", "Address 10.25.0.58 · 50 °C · player abc123"]

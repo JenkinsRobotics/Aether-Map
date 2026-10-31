@@ -686,6 +686,8 @@ def device_status(config: dict) -> dict:
     return {
         "player_version": player_version(),
         "download": download_status(),
+        # Plays baked video natively instead of rendering shows in a browser.
+        "native": NATIVE_MARK in _text(str(INSTALL_DIR / "kiosk.sh")),
         "app_release": release.name if release != root else "",
         "show": {"id": config.get("document"), "revision": config.get("revision")},
         "uptime_s": int(time.monotonic() - STARTED),
@@ -1363,6 +1365,8 @@ class ShowHandler(SimpleHTTPRequestHandler):
                 # Empty means "the show's first output", which is what a
                 # single-projector show wants.
                 "outputID": output_for_device(root, str(self.config.get("device_id", ""))),
+                "native": kiosk_playback(root, str(self.config.get("device_id", ""))),
+                "permissions": self.config.get("permissions") or {},
                 # A device still in setup must not drop into the renderer
                 # behind the operator's back, even if a show is already there.
                 "setup": self._progress() if aether_setup else {"step": "done"},
@@ -1407,6 +1411,383 @@ def serve(config: dict) -> None:
     server.serve_forever()
 
 
+# --- Native kiosk -------------------------------------------------------------
+#
+# A Pi 2 cannot decode, warp and composite video in a browser smoothly, so the
+# projector runs a small native app instead: a TV-style menu in Tk and VLC
+# playing the show's baked video, which already holds the mapping. The browser
+# kiosk starts only while an editor is live on this player, to draw the mapping
+# grid, and stops when live ends. Shipped in this file so Update player brings it.
+
+NATIVE_MARK = "# aether-native-kiosk"
+
+
+def native_kiosk_available() -> bool:
+    import importlib.util
+    return bool(shutil.which("cvlc")) and importlib.util.find_spec("_tkinter") is not None
+
+
+def use_native_kiosk(install_dir: Path, port: int) -> bool:
+    """Swap the browser kiosk for the native one, keeping the browser's script
+    for live sessions. False leaves the browser kiosk alone."""
+    kiosk, browser = install_dir / "kiosk.sh", install_dir / "kiosk-chromium.sh"
+    text = kiosk.read_text() if kiosk.is_file() else ""
+    if not text or NATIVE_MARK in text:
+        return NATIVE_MARK in text
+    if not native_kiosk_available():
+        log("native kiosk needs VLC (cvlc) and python3-tk; keeping the browser kiosk")
+        return False
+    browser.write_text(text)
+    browser.chmod(0o755)
+    kiosk.write_text(f"""#!/bin/bash
+{NATIVE_MARK}: written by the Aether Map player. kiosk-chromium.sh is the browser
+# kiosk it replaced; it still runs while an editor is live on this player.
+export DISPLAY="${{DISPLAY:-:0}}"
+xset s off -dpms s noblank 2>/dev/null || true
+until curl -fsS "http://127.0.0.1:{port}/player-status" >/dev/null; do sleep 1; done
+exec /usr/bin/python3 "{install_dir / 'aether_player.py'}" --kiosk {port} --browser "{browser}"
+""")
+    kiosk.chmod(0o755)
+    log("projector kiosk is now the native player")
+    # The browser kiosk is still on screen; restart the projector app into the native one.
+    _user_systemctl("systemctl", "--user", "restart", "aether-kiosk.service")
+    return True
+
+
+def kiosk_playback(root: Path, device_id: str) -> dict:
+    """What the native kiosk plays: the baked video of this player's scene."""
+    try:
+        layout = json.loads((root / "layout.json").read_text())
+    except (OSError, ValueError):
+        return {"video": None, "reason": "No show is deployed to this player yet."}
+    outputs = [o for o in layout.get("outputs") or [] if isinstance(o, dict)]
+    output = next((o for o in outputs if o.get("deviceId") == device_id), outputs[0] if outputs else None)
+    scene = next((s for s in layout.get("scenes") or [] if isinstance(s, dict) and output and s.get("id") == output.get("sceneId")), None)
+    if not scene:
+        return {"video": None, "reason": "The deployed show has no scene for this player."}
+    bake = scene.get("bake") if isinstance(scene.get("bake"), dict) else None
+    media = next((m for m in layout.get("media") or [] if isinstance(m, dict) and bake and m.get("id") == bake.get("mediaId")), None)
+    path = root / "media" / str(media.get("file")) if media else None
+    if not path or not path.is_file():
+        return {"video": None, "reason": f"{scene.get('name') or 'This scene'} is not baked. In Aether Map, open the show in Chrome and press Bake video."}
+    mode = (layout.get("playback") or {}).get("mode", "loop")
+    return {"video": str(path), "loop": mode != "once", "reason": ""}
+
+
+def vlc_argv(video: str, loop: bool, mute: bool) -> list[str]:
+    # Esc quits VLC rather than leaving fullscreen: the kiosk then shows its menu.
+    return ["cvlc", "--fullscreen", "--no-osd", "--no-video-title-show", "--no-mouse-events",
+            "--key-quit=Esc", "--key-leave-fullscreen=Ctrl+Alt+Shift+F11",
+            "--loop" if loop else "--play-and-pause", *(["--no-audio"] if mute else []), video]
+
+
+def kiosk_screen(status: dict, home: bool, live: bool) -> str:
+    """Which screen the native kiosk shows for the player's status."""
+    if live:
+        return "live"
+    if (status.get("setup") or {}).get("step", "done") != "done" or not status.get("claimed"):
+        return "setup"
+    if home:
+        return "menu"
+    return "play" if (status.get("native") or {}).get("video") else "message"
+
+
+def native_kiosk(port: int, browser: str) -> int:
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as error:  # No display or no Tk: the browser kiosk is better than a black wall.
+        log(f"native kiosk unavailable ({error}); starting the browser kiosk")
+        os.execvp("bash", ["bash", browser])
+    return NativeKiosk(root, port, browser).run()
+
+
+class NativeKiosk:
+    TILES = [("▶", "Play show", "play"), ("↻", "Restart show", "reload"), ("⬇", "Get latest show", "sync"),
+             ("⬆", "Update player", "update"), ("⏻", "Restart device", "reboot"), ("↖", "Exit to desktop", "exit")]
+    ASK = {"reboot": ("Restart the device?", "The show stops for about a minute"), "exit": ("Exit to desktop?", "The Aether Map icon brings the show back")}
+    DOING = {"reload": "Restarting show", "sync": "Getting latest show", "update": "Checking for updates", "reboot": "Restarting device"}
+
+    def __init__(self, root, port: int, browser: str):
+        import queue
+        import tkinter as tk
+        self.tk, self.root, self.base, self.browser = tk, root, f"http://127.0.0.1:{port}", browser
+        self.events, self.status, self.home, self.cast_gone = queue.Queue(), {}, False, 0
+        self.vlc = self.vlc_video = self.chrome = None
+        self.tiles, self.popup_buttons = [], []
+        root.title("Aether Map")
+        root.configure(bg="black", cursor="none")
+        root.attributes("-fullscreen", True)
+        h = root.winfo_screenheight()
+        self.font = lambda scale, weight="bold": ("Helvetica", max(10, int(h * scale)), weight)
+        self.frame = tk.Frame(root, bg="black")
+        self.frame.place(relx=.5, rely=.5, anchor="center", relwidth=.86, relheight=.9)
+        root.bind("<Escape>", lambda _e: self.key("Escape"))
+        for key in ("Left", "Right", "Up", "Down"):
+            root.bind(f"<{key}>", lambda _e, k=key: self.move(k))
+        self.screen = self.popup = None
+        threading.Thread(target=self.poll, daemon=True).start()
+        threading.Thread(target=self.hotkeys, daemon=True).start()
+
+    # The player's own local API, from the poll threads.
+    def call(self, path: str, data: dict | None = None, timeout: float = 5):
+        body = None if data is None else json.dumps(data).encode()
+        call = urllib.request.Request(self.base + path, data=body, headers={"Content-Type": "application/json"} if body else {})
+        with urllib.request.urlopen(call, timeout=timeout) as reply:
+            return json.loads(reply.read() or b"{}")
+
+    def poll(self):
+        while True:
+            try:
+                status = self.call("/player-status")
+                status["cast"] = bool((self.call("/cast", timeout=4) if status.get("claimed") else {}).get("session"))
+                self.events.put(("status", status))
+            except (OSError, ValueError):
+                pass
+            time.sleep(2)
+
+    def hotkeys(self):
+        after = -1
+        while True:
+            try:
+                pressed = self.call(f"/hotkey?after={after}", timeout=25)
+                if isinstance(pressed.get("id"), int):
+                    after = pressed["id"]
+                    if pressed.get("key"):
+                        self.events.put(("key", pressed["key"]))
+            except (OSError, ValueError):
+                time.sleep(2)
+
+    def run(self) -> int:
+        self.pump()
+        self.root.mainloop()
+        return 0
+
+    def pump(self):
+        while not self.events.empty():
+            kind, value = self.events.get()
+            if kind == "status":
+                self.status = value
+                self.apply()
+            elif kind == "key":
+                self.key(value)
+            elif kind == "result":
+                self.show_result(*value)
+        # VLC quit by its own Esc: that is the operator asking for the menu.
+        if self.vlc and self.vlc.poll() is not None:
+            self.vlc = None
+            if self.vlc_video:
+                self.home = True
+                self.apply()
+        self.root.after(250, self.pump)
+
+    def apply(self):
+        status = self.status
+        # A live session wants the browser; give it the screen until the session ends.
+        self.cast_gone = 0 if status.get("cast") else self.cast_gone + 1
+        if status.get("cast") and not self.chrome:
+            self.stop_vlc()
+            self.chrome = subprocess.Popen(["bash", self.browser], start_new_session=True)
+        elif self.chrome and self.cast_gone >= 3:
+            try:
+                os.killpg(self.chrome.pid, 15)
+            except OSError:
+                pass
+            self.chrome = None
+        screen = kiosk_screen(status, self.home, self.chrome is not None)
+        if screen == "play":
+            native = status["native"]
+            if not self.vlc or self.vlc_video != native["video"]:
+                self.stop_vlc()
+                mute = (status.get("permissions") or {}).get("play_audio") is False
+                self.vlc_video = native["video"]
+                self.vlc = subprocess.Popen(vlc_argv(native["video"], native.get("loop", True), mute))
+        elif screen != "live":
+            self.stop_vlc()
+        self.draw(screen)
+
+    def stop_vlc(self):
+        if self.vlc and self.vlc.poll() is None:
+            self.vlc.terminate()
+        self.vlc, self.vlc_video = None, None
+
+    def key(self, key: str):
+        if key != "Escape":
+            return
+        if self.popup:
+            self.close_popup()
+            return
+        self.home = not self.home
+        self.apply()
+
+    def move(self, key: str):
+        tiles = self.tiles
+        if self.popup:
+            choices = [b for b in self.popup_buttons if b.winfo_ismapped()]
+            focused = self.root.focus_get()
+            if key in ("Left", "Right") and choices:
+                choices[(choices.index(focused) + 1) % len(choices) if focused in choices else 0].focus_set()
+            return
+        if not tiles:
+            return
+        focused = self.root.focus_get()
+        at = tiles.index(focused) if focused in tiles else -1
+        step = {"Left": -1, "Right": 1, "Up": -3, "Down": 3}[key]
+        tiles[min(len(tiles) - 1, max(0, 0 if at < 0 else at + step))].focus_set()
+
+    def clear(self):
+        for child in self.frame.winfo_children():
+            child.destroy()
+        self.tiles = []
+
+    def label(self, text, scale, color="white", **pack):
+        widget = self.tk.Label(self.frame, text=text, fg=color, bg="black", font=self.font(scale), justify="left", wraplength=int(self.root.winfo_screenwidth() * .8))
+        widget.pack(anchor="w", **pack)
+        return widget
+
+    def draw(self, screen: str):
+        status, menu = self.status, self.status.get("menu") or {}
+        key = (screen, json.dumps(menu, sort_keys=True), json.dumps(status.get("native"), sort_keys=True), json.dumps(status.get("setup"), sort_keys=True))
+        if key == self.screen:
+            return
+        self.screen = key
+        self.clear()
+        if screen in ("play", "live"):
+            # VLC or the live browser covers the screen; the menu waits behind it.
+            self.label("Starting the show…" if screen == "play" else "Live from Aether Map…", .05, pady=(self.root.winfo_screenheight() * .35, 0))
+            return
+        self.label("Aether Map", .07, pady=(0, 6))
+        if status.get("name"):
+            self.label(status["name"], .035, "#8ab4ff", pady=(0, 18))
+        if screen == "setup":
+            setup = status.get("setup") or {}
+            if setup.get("step", "done") != "done":
+                self.label("Continue setup on your phone", .045)
+                self.label(" · ".join(str(v) for v in (setup.get("setup_ssid"), setup.get("setup_url")) if v), .032, "#8ad")
+            else:
+                self.label("Enter this code in Aether Map → Devices" if status.get("code") else "Connecting to Aether Studio…", .045)
+                if status.get("code"):
+                    self.label(status["code"], .12, pady=(10, 0))
+            return
+        self.label(menu_lines(menu), .03, "#d6deea", pady=(0, 18))
+        download = menu.get("download")
+        if download:
+            self.progress(download)
+        if screen == "message":
+            self.label((status.get("native") or {}).get("reason") or "Waiting for a show.", .036, "#ffd28a", pady=(0, 16))
+        grid = self.tk.Frame(self.frame, bg="black")
+        grid.pack(fill="both", expand=True)
+        for index, (icon, text, action) in enumerate(self.TILES):
+            button = self.tk.Button(grid, text=f"{icon}\n{text}", font=self.font(.04), fg="white", bg="#1b2130", activebackground="#1f6feb",
+                                    activeforeground="white", relief="flat", highlightthickness=6, highlightcolor="white", highlightbackground="black",
+                                    command=lambda a=action: self.act(a))
+            button.bind("<FocusIn>", lambda e: e.widget.configure(bg="#1f6feb"))
+            button.bind("<FocusOut>", lambda e: e.widget.configure(bg="#1b2130"))
+            button.bind("<Return>", lambda e: e.widget.invoke())
+            button.grid(row=index // 3, column=index % 3, sticky="nsew", padx=12, pady=12)
+            self.tiles.append(button)
+        for column in range(3):
+            grid.columnconfigure(column, weight=1)
+        for row in range(2):
+            grid.rowconfigure(row, weight=1)
+        self.label("Arrows choose · Enter selects · Esc plays the show · The Aether Map icon on the desktop brings this back", .024, "#aab4c3", pady=(14, 0))
+        (self.tiles[0] if screen == "menu" else self.tiles[2]).focus_set()
+
+    def progress(self, download: dict):
+        done, total = download.get("done_mb") or 0, download.get("total_mb")
+        self.label("Downloading a new show", .04, pady=(0, 8))
+        width = int(self.root.winfo_screenwidth() * .7)
+        bar = self.tk.Canvas(self.frame, width=width, height=18, bg="#2a3142", highlightthickness=0)
+        bar.pack(anchor="w")
+        bar.create_rectangle(0, 0, int(width * min(1, done / total)) if total else width // 4, 18, fill="#1f6feb", width=0)
+        self.label(f"{'Show player' if download.get('kind') == 'renderer' else 'Video'} · {done}{f' of {total}' if total else ''} MB", .028, "#c9d2e0", pady=(8, 16))
+
+    def act(self, action: str):
+        if action == "play":
+            self.home = False
+            self.apply()
+        elif action in self.ASK:
+            self.show_popup("warn", *self.ASK[action], on_yes=lambda: self.confirmed(action))
+        else:
+            self.run_action(action)
+
+    def confirmed(self, action: str):
+        self.close_popup()
+        if action == "exit":
+            threading.Thread(target=lambda: self.call("/kiosk-exit", {}), daemon=True).start()
+        else:
+            self.run_action(action)
+
+    def run_action(self, action: str):
+        self.show_popup("busy", self.DOING.get(action, "Working"), "")
+        def work():
+            try:
+                reply = self.call("/menu-action", {"action": action}, timeout=120)
+            except (OSError, ValueError):
+                reply = {"ok": False, "detail": "The player did not answer. Try again, or restart the device."}
+            self.events.put(("result", (action, reply)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_result(self, action: str, reply: dict):
+        detail = str(reply.get("detail") or "")
+        version = next((part.strip("();,.") for part in detail.split() if len(part.strip("();,.")) == 12), "")
+        if not reply.get("ok"):
+            self.show_popup("bad", "Didn’t work", detail)
+        elif action == "update":
+            self.show_popup("ok", *(("Updated", "Restarting the player") if detail.startswith("updated") else ("Up to date", f"Player {version}")))
+        else:
+            self.show_popup("ok", {"reload": "Show restarted", "sync": "Checking now", "reboot": "Restarting"}.get(action, "Done"),
+                            {"sync": "The new show plays as soon as it arrives", "reboot": "Back in about a minute"}.get(action, ""))
+
+    def show_popup(self, state: str, title: str, detail: str, on_yes=None):
+        tk = self.tk
+        self.close_popup()
+        card = tk.Frame(self.root, bg="white", padx=40, pady=30)
+        card.place(relx=.5, rely=.5, anchor="center", relwidth=.6)
+        color = "#d1242f" if state in ("bad", "warn") else "#1f6feb"
+        tk.Label(card, text={"busy": "…", "bad": "✕", "warn": "!", "ok": "✓"}[state], fg=color, bg="white", font=self.font(.1)).pack()
+        tk.Label(card, text=title, fg="#111", bg="white", font=self.font(.06)).pack(pady=(4, 8))
+        if detail:
+            tk.Label(card, text=detail, fg="#555", bg="white", font=self.font(.035, "normal"), wraplength=int(self.root.winfo_screenwidth() * .5)).pack(pady=(0, 20))
+        row = tk.Frame(card, bg="white")
+        row.pack(fill="x")
+        self.popup, self.popup_buttons = card, []
+        if state == "busy":
+            return
+        def button(text, command, background, foreground="white"):
+            widget = tk.Button(row, text=text, command=command, font=self.font(.045), bg=background, fg=foreground, relief="flat",
+                               highlightthickness=5, highlightcolor="#111", activebackground=background)
+            widget.bind("<Return>", lambda e: e.widget.invoke())
+            widget.pack(side="left", fill="x", expand=True, padx=8, ipady=10)
+            self.popup_buttons.append(widget)
+            return widget
+        if on_yes:
+            button("Yes", on_yes, "#d1242f")
+        # No is chosen, so a stray Enter changes nothing.
+        button("No" if on_yes else "OK", self.close_popup, "#e8ebf0" if on_yes else "#1f6feb", "#111" if on_yes else "white").focus_set()
+
+    def close_popup(self):
+        if self.popup:
+            self.popup.destroy()
+        self.popup, self.popup_buttons = None, []
+        if self.tiles:
+            self.tiles[0].focus_set()
+
+
+def menu_lines(menu: dict) -> str:
+    """The menu's status block, as the browser menu words it."""
+    if not menu:
+        return ""
+    age = menu.get("contact_age_s")
+    since = "" if menu.get("online") or age is None else f" · last contact {age} s ago"
+    lines = [("● Connected to " if menu.get("online") else "○ Not connected to ") + (menu.get("server") or "Aether Studio") + since
+             + ("" if menu.get("online") else " · playing its saved copy"),
+             "Show: " + (menu.get("show") or "none deployed") + (f" · revision {menu['revision']}" if menu.get("revision") else ""),
+             "Address " + (menu.get("address") or "unknown") + (f" · {menu['temperature_c']} °C" if menu.get("temperature_c") is not None else "")
+             + f" · player {menu.get('player_version', '')}"]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Aether Map player daemon")
     parser.add_argument(
@@ -1418,7 +1799,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--once", action="store_true", help="Sync once and exit, without serving."
     )
+    parser.add_argument("--kiosk", type=int, metavar="PORT", help="Run the native projector kiosk against the local player.")
+    parser.add_argument("--browser", default=str(INSTALL_DIR / "kiosk-chromium.sh"), help="The browser kiosk, for live sessions.")
     args = parser.parse_args(argv)
+    if args.kiosk:
+        return native_kiosk(args.kiosk, args.browser)
 
     config = load_config(args.config)
     log(f"device {config['device_id']} → {config.get('server_url') or 'awaiting setup'}")
@@ -1429,6 +1814,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     prepare_desktop()
+    if config.get("port"):
+        use_native_kiosk(INSTALL_DIR, int(config["port"]))
     stop = threading.Event()
     threading.Thread(target=sync_forever, args=(config, stop), daemon=True).start()
     threading.Thread(target=watch_keyboards, args=(stop,), daemon=True).start()

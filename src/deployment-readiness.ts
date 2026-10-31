@@ -24,7 +24,8 @@ export function deploymentReadiness(show: MapShow, deviceID: string, status?: De
   const sources = visuals.filter(v => !v.timelineRefID).map(v => visualSource(show, v));
   if (sources.some(s => s.mediaId && !show.media.some(m => m.id === s.mediaId))) blockers.push('A clip references missing media. Relink it before deployment.');
   const baked = scene ? freshBake(show, scene) : null;
-  if (scene && !scene.suppressed) notes.push(baked
+  if (scene && !scene.suppressed && status?.native && !baked) notes.push(`${status.model || 'This player'} plays baked video only. Open the show in Chrome and press Bake video, then it plays this scene.`);
+  else if (scene && !scene.suppressed) notes.push(baked
     ? 'Plays as a baked video: the player only plays the file. Live sources appear over it when Insert is pressed on the player.'
     : scene.bake ? 'The scene changed since it was baked, so the player renders it live. Bake video again to play it as a video.'
       : 'Not baked: the player renders this scene live. Bake video to play it as a pre-rendered video.');

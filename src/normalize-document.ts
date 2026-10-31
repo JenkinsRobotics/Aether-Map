@@ -9,8 +9,9 @@ import { normalizeSurfaceTimelines } from './surface-timelines';
 import { normalizeShowTimeline } from './show-timeline';
 import { migrateTimelinesToClips } from './compound-clips';
 import { fitOutlines } from './mask/fit-outline';
+import { dropStaleBakes } from './bake';
 
 /** One document upgrade path for editor opening, edits and saved-file agents. */
 export function normalizeDocument(show: MapShow): MapShow {
-  return fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show))))))))));
+  return dropStaleBakes(fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))))));
 }

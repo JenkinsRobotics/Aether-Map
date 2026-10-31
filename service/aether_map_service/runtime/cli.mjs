@@ -18169,10 +18169,40 @@ function fitOutlines(show) {
 	} : show;
 }
 //#endregion
+//#region src/bake.ts
+/** What a scene's picture depends on. A bake whose key no longer matches is
+* stale and the player renders the scene live instead. */
+function bakeKey(show, scene) {
+	const { bake: _bake, hidden: _hidden, ...content } = scene;
+	const sorted = (_key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
+	const text = JSON.stringify([
+		content,
+		show.visuals ?? [],
+		show.pool ?? [],
+		show.timelines ?? [],
+		show.lfos ?? null
+	], sorted);
+	let hash = 5381;
+	for (let i = 0; i < text.length; i++) hash = hash * 33 + text.charCodeAt(i) >>> 0;
+	return `${text.length.toString(36)}-${hash.toString(36)}`;
+}
+/** A bake that no longer matches its scene is dropped with its video, so a
+* player that only plays bakes (a native Pi) never shows an outdated mapping. */
+function dropStaleBakes(show) {
+	const stale = show.scenes.filter((s) => s.bake && s.bake.key !== bakeKey(show, s));
+	if (!stale.length) return show;
+	const gone = new Set(stale.map((s) => s.bake.mediaId));
+	return {
+		...show,
+		media: show.media.filter((m) => !gone.has(m.id)),
+		scenes: show.scenes.map((s) => stale.includes(s) ? (({ bake: _bake, ...rest }) => rest)(s) : s)
+	};
+}
+//#endregion
 //#region src/normalize-document.ts
 /** One document upgrade path for editor opening, edits and saved-file agents. */
 function normalizeDocument(show) {
-	return fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show))))))))));
+	return dropStaleBakes(fitOutlines(migrateTimelinesToClips(normalizeShowTimeline(surfaceMotionVersion(visualLookVersion(sourceMotionVersion(visualMotionVersion(normalizeSurfaceTimelines(normalizeMediaPool(normalizeVisuals(show)))))))))));
 }
 //#endregion
 //#region service/aether_map_service/automation-commands.json

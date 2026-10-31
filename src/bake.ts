@@ -33,6 +33,16 @@ export function freshBake(show: MapShow, scene: Scene): MediaRef | null {
   return show.media.find(m => m.id === scene.bake!.mediaId) ?? null;
 }
 
+/** A bake that no longer matches its scene is dropped with its video, so a
+ * player that only plays bakes (a native Pi) never shows an outdated mapping. */
+export function dropStaleBakes(show: MapShow): MapShow {
+  const stale = show.scenes.filter(s => s.bake && s.bake.key !== bakeKey(show, s));
+  if (!stale.length) return show;
+  const gone = new Set(stale.map(s => s.bake!.mediaId));
+  return { ...show, media: show.media.filter(m => !gone.has(m.id)),
+    scenes: show.scenes.map(s => stale.includes(s) ? (({ bake: _bake, ...rest }) => rest)(s) : s) };
+}
+
 /** The show a bake renders: the scene on its own, uncropped, unmixed and on
  * its Main timeline, as a player's output draws it. */
 export function bakeShow(show: MapShow, sceneID: string): MapShow {

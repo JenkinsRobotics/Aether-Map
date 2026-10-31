@@ -63,3 +63,20 @@ it('tells the operator whether a player will play a bake', () => {
   const baked = withBake(show, show.scenes[0].id, video, bakeKey(show, show.scenes[0]));
   expect(deploymentReadiness(baked, 'pi').notes.join()).toMatch(/baked video/i);
 });
+
+it('drops a stale bake and its video when the show is normalized, keeping fresh ones', async () => {
+  const { dropStaleBakes } = await import('./bake');
+  const show = normalizeDocument(emptyShow()), scene = show.scenes[0];
+  const baked = normalizeDocument(withBake(show, scene.id, video, bakeKey(show, scene)));
+  expect(baked.scenes[0].bake?.mediaId).toBe('mbake');
+  const edited = normalizeDocument({ ...baked, scenes: baked.scenes.map(s => ({ ...s, durationS: s.durationS + 5 })) });
+  expect(edited.scenes[0].bake).toBeUndefined();
+  expect(edited.media.some(m => m.id === 'mbake')).toBe(false);
+  expect(dropStaleBakes(baked)).toBe(baked);
+});
+
+it('tells the operator a native player needs a bake', () => {
+  const show = emptyShow(); show.outputs[0] = { ...show.outputs[0], kind: 'edge', deviceId: 'pi' };
+  const pi2 = { native: true, model: 'Raspberry Pi 2 Model B Rev 1.1', show: { id: null, revision: null } } as never;
+  expect(deploymentReadiness(show, 'pi', pi2).notes.join()).toMatch(/Raspberry Pi 2 .*plays baked video only.*Bake video/);
+});
