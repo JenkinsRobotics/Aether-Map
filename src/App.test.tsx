@@ -446,7 +446,7 @@ describe("Aether Map", () => {
     render(<App />);
     addLayerSurface();
     expect(document.querySelector('.map-ribbon')).not.toBeNull();
-    expect(screen.getByRole('button', {name:'Workspace: Mapping'}).closest('.aui-shell-fltoolbar')).not.toBeNull();
+    expect(screen.getByRole('button', {name:'Workspace: Mapping'}).closest('.map-ribbon')).not.toBeNull();
     changeWorkspace('Scene');
     expect(screen.getByRole('region', { name: 'Simple visualization workspace' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Advanced editor' }));

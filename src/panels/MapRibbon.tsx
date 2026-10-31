@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   AetherIcon, OverlayScope, ToolIcon, WorkspaceRibbon,
-  type RibbonToolProps, type WorkspaceRibbonCommand, type WorkspaceRibbonDensity, type WorkspaceRibbonTab,
+  type RibbonToolProps, type WorkspaceRibbonCommand, type WorkspaceRibbonTab,
 } from "@aether/ui";
 import { contextCommandsFor, runContextCommand } from "@aether/ui/context-commands";
 
@@ -45,17 +45,6 @@ export function MapRibbon(p: {
   useEffect(() => {
     try { localStorage.setItem("aether-map.tool-variants", JSON.stringify(variants)); } catch { /* Optional preference. */ }
   }, [variants]);
-  // The tool bar keeps its own density; Map only remembers the choice.
-  const [density, setDensity] = useState<WorkspaceRibbonDensity>(() => {
-    try {
-      const stored = localStorage.getItem("aether-map.toolbar-density");
-      if (stored === "compact" || stored === "standard" || stored === "expanded") return stored;
-    } catch { /* Session-only preferences. */ }
-    return "compact";
-  });
-  useEffect(() => {
-    try { localStorage.setItem("aether-map.toolbar-density", density); } catch { /* Device preference only. */ }
-  }, [density]);
   const selectWorkspace = (id: string) => {
     const next = MAP_WORKSPACES.find((entry) => entry.id === id);
     if (next && next.id !== p.workspace) p.onWorkspace(next.id);
@@ -141,16 +130,8 @@ export function MapRibbon(p: {
       tools: group.tools.map((id) => toFamily(id)),
     })),
   }));
-  // The Studio tool bar's suggested commands, right of its Command field.
-  const commandShortcuts = [
-    { id: "shortcut-undo", label: "Undo", tone: "amber" as const, disabled: !p.canUndo },
-    { id: "shortcut-redo", label: "Redo", tone: "blue" as const, disabled: !p.canRedo },
-    { id: "shortcut-frame", label: "Frame", tone: "green" as const },
-  ];
   /** The button reports its family, which means whichever variant is chosen. */
   const runCommand = (id: string) => {
-    if (id === "shortcut-undo") return p.onUndo();
-    if (id === "shortcut-redo") return p.onRedo();
     if (id === "shortcut-frame") {
       // The canvas owns Fit and scopes it to its host; reach it the same way
       // the context menu does, through an element inside that scope.
@@ -172,14 +153,13 @@ export function MapRibbon(p: {
   };
   return (
     <OverlayScope role="region" className="map-ribbon" aria-label="Map tools" data-docked={p.docked || undefined}>
-      <WorkspaceRibbon compactTools
-        workspaces={[]}
+      {/* The Aether UI tool bar standard: docked under the header, or a floating card at the bottom. */}
+      <WorkspaceRibbon variant={p.docked ? "docked" : "floating"}
+        workspaces={MAP_WORKSPACES}
         workspaceID={p.workspace} onWorkspaceSelect={selectWorkspace}
         tabs={ribbonTabs} activeTabID={activeTab} onTabSelect={selectTab}
         onCommand={runCommand} onVariantSelect={chooseVariant}
-        workspaceLayout="column" appearance="glass" docked={p.docked}
-        density={density} onDensityChange={setDensity}
-        moreLabel="Tool bar options" commandShortcuts={commandShortcuts} />
+        moreLabel="Tool bar options" moreItems={[{ id: "shortcut-frame", label: "Frame view" }]} />
     </OverlayScope>
   );
 }

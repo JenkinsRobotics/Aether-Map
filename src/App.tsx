@@ -1443,7 +1443,7 @@ export default function App() {
         onSignIn={persistence.signIn} onRetry={() => void persistence.retry()} onCopy={() => rename(true)} onDownload={persistence.download} />
       <div className="map-editor-workspace">
     <WorkspaceShell pinnedPanels={[mode === "show" ? "show-outputs" : "layers"]}
-      workspaceControls={<MapWorkspaceControls workspace={mode} onWorkspace={enterMode} visualEditor={visualEditor} onVisualEditor={changeVisualEditor}
+      workspaceControls={<MapWorkspaceControls workspace={mode} onWorkspace={enterMode} onUndo={undo} onRedo={redo} canUndo={document_.canUndo} canRedo={document_.canRedo} visualEditor={visualEditor} onVisualEditor={changeVisualEditor}
         renderView={{ value: renderSurface ? renderSurfaceID : "", onChange: setRenderSurfaceID,
           options: [{ value: "", label: "Whole scene" }, ...viewableSurfaces.map(s => ({ value: s.id, label: `Surface · ${s.name}` }))] }}/>}
       controllerRef={workspaceShell} toolbarSpan="center" frameToolbar={false} centerBottom={undefined}
@@ -1463,6 +1463,7 @@ export default function App() {
       // Measure the stage within the window, never from its own split contents.
       style={{ height: "100%" }}
       preset={layout}
+      toolPosition={layout === 'docked' ? 'top' : 'bottom'}
       panelsOnOuterEdge={panelsOnOuterEdge}
       sidebarVariant={sidebarVariant}
       preservePanelContent
