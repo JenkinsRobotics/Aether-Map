@@ -701,6 +701,7 @@ def menu_status(config: dict) -> dict:
         "show": config.get("show_name") or "", "revision": config.get("revision"),
         "address": local_address(config), "temperature_c": temperature,
         "player_version": player_version(), "render": render_health(),
+        "updated_age_s": int(time.time() - (config.get("last_update") or {}).get("at", 0)) if config.get("last_update") else None,
     }
 
 
@@ -730,8 +731,10 @@ def run_command(config: dict, kind: str, args: dict) -> tuple[bool, str, object]
         return True, "syncing now", None
     if kind == "update":
         if update_player(config, force=True):
-            return True, f"updated to {player_version()}; restarting", restart_player
-        return True, f"already running the host's player ({player_version()})", None
+            config["last_update"] = {"version": player_version(), "at": time.time()}
+            save_config(config)
+            return True, f"updated to player {player_version()}; restarting it now", restart_player
+        return True, f"up to date: player {player_version()} is the newest", None
     if kind == "restart":
         return True, "restarting player", restart_player
     if kind == "reboot":
@@ -916,7 +919,8 @@ body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,bod
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4vh;transition:transform .12s,background .12s,box-shadow .12s}
 #menu-tiles button span{font-size:7vh;line-height:1}
 #menu-tiles button:focus,#menu-tiles button:hover{outline:none;background:#1f6feb;transform:scale(1.05);box-shadow:0 0 0 .7vh #fff}
-#menu-result{min-height:3vh}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
+#menu-result{font:700 3.4vh system-ui;padding:1.4vh 2vw;border-radius:1.6vh;background:#1b2130;margin:0}#menu-result:empty{display:none}
+#menu-result.ok{background:#0f3d24;color:#b9f6ce}#menu-result.bad{background:#4a1418;color:#ffc9cc}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
 #hint{position:fixed;right:24px;bottom:16px;z-index:5;margin:0;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.6);font-size:18px}
 </style></head><body><h1>Aether Map</h1><strong id="code"></strong>
 <p id="status">Starting…</p><p id="detail" class="detail"></p>
@@ -939,16 +943,18 @@ name:['Continue setup on your phone','Open the address below to name this projec
 permissions:['Continue setup on your phone','Open the address below to finish setup.']};
 let reloadMark,webWindow='null',home=false;
 const $=id=>document.getElementById(id);
-function menuAction(action){const out=$('menu-result');if(out)out.textContent='Working…';
+// A pressed tile always answers in large type: working, done, or what went wrong.
+const say=(text,kind)=>{const out=$('menu-result');if(!out)return;out.textContent=text;out.className=kind||'';};
+function menuAction(action){say('… Working','');
 fetch('/menu-action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})})
-.then(r=>r.json()).then(r=>{if(out)out.textContent=r.detail||'';}).catch(()=>{if(out)out.textContent='The player did not answer.';});}
+.then(r=>r.json()).then(r=>say((r.ok?'✓ ':'✕ ')+(r.detail||''),r.ok?'ok':'bad')).catch(()=>say('✕ The player did not answer.','bad'));}
 const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';
 // Someone at the projector needs to know at a glance whether this device is healthy.
 function describe(m){if(!m)return'';return[
 (m.online?'● Connected to ':'○ Not connected to ')+(m.server||'Aether Studio')+(m.online||m.contact_age_s==null?'':' · last contact '+ago(m.contact_age_s))+(m.online?'':' · playing its saved copy'),
 'Show: '+(m.show||'none deployed')+(m.revision?' · revision '+m.revision:''),
 'Display: '+(m.render?m.render.fps+' fps'+(m.render.webgl?'':' · no WebGL')+(m.render.error?' · '+m.render.error:''):'no report yet'),
-'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version].join('\\n');}
+'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version+(m.updated_age_s!=null?' (updated '+ago(m.updated_age_s)+')':'')].join('\\n');}
 function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
 // The show reports its web window; the player opens it over that rectangle.
 // Hotkeys arrive the moment they are pressed; the show picks the scene.

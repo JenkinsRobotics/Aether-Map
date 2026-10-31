@@ -340,6 +340,9 @@ def test_menu_status_says_whether_studio_answered_recently(monkeypatch):
     assert player.menu_status(config)["online"] is True
     player.CONTACT["at"] = player.time.time() - 600
     assert player.menu_status(config)["online"] is False and player.menu_status(config)["show"] == "Halloween projection"
+    assert player.menu_status(config)["updated_age_s"] is None
+    config["last_update"] = {"version": "abc123", "at": player.time.time() - 120}
+    assert 119 <= player.menu_status(config)["updated_age_s"] <= 121
 
 
 def test_the_home_screen_exits_to_the_desktop_only_for_the_kiosk_on_this_pi(kiosk, monkeypatch):
