@@ -42,6 +42,13 @@ export function displayState(status: DeviceStatus): string | null {
     render.error && `page error: ${render.error}`].filter(Boolean).join(' · ');
 }
 
+/** A deployment the player is still downloading, so a slow Pi reads as busy. */
+export function downloadState(status: DeviceStatus): string | null {
+  const d = status.download;
+  if (!d) return null;
+  return `Downloading the show · ${d.name} · ${d.done_mb}${d.total_mb ? ` of ${d.total_mb}` : ''} MB`;
+}
+
 export function DeviceRemote({ device, send }: {
   device: MapDevice & { status: DeviceStatus };
   send: (type: DeviceCommandType, args?: Record<string, unknown>) => Promise<void>;
@@ -65,6 +72,7 @@ export function DeviceRemote({ device, send }: {
   return (
     <>
       <div className="map-device-meta" aria-label={`${device.name} details`}>{details(status)}</div>
+      {downloadState(status) && <p role="status" className="map-hint">{downloadState(status)}</p>}
       {displayState(status) && <p className="map-hint" aria-label={`${device.name} display`}>{displayState(status)}</p>}
       {status.last_error && <p className="map-hint">{status.last_error}</p>}
       {latest && <p className="map-hint" role="status" aria-label={`${device.name} last command`}>

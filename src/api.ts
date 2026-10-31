@@ -141,6 +141,8 @@ export interface DeviceStatus {
   update_pending: boolean;
   /** The show page's own report; null until it sends one (older players omit it). */
   render?: { fps: number; webgl: boolean; error: string; age_s: number } | null;
+  /** A show download in progress; the player checks in while it runs. */
+  download?: { name: string; done_mb: number; total_mb: number | null } | null;
 }
 
 export type DeviceCommandType = 'sync' | 'update' | 'restart' | 'reboot' | 'reload' | 'identify' | 'logs' | 'set_server' | 'set_permissions' | 'add_wifi';

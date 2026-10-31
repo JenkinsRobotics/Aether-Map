@@ -354,3 +354,33 @@ def test_authority_refusal_stops_but_busy_or_unavailable_host_keeps_cached_show(
         assert config["document"] == "saved"
     # Asset failures must never masquerade as a successfully downloaded show.
     assert player.request(config, "/api/map/media/missing.png") is None
+
+
+def test_a_long_download_checks_in_with_its_progress(tmp_path, monkeypatch):
+    class Reply:
+        headers = {"Content-Length": str(3 * 262144)}
+        def __init__(self): self.chunks = [b"a" * 262144] * 3
+        def read(self, _size): return self.chunks.pop(0) if self.chunks else b""
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(player.time, "monotonic", lambda: next(clock))
+    seen = []
+    monkeypatch.setattr(player, "_post_status", lambda config: seen.append(player.download_status()))
+    target = tmp_path / "video.mp4.part"
+    assert player._stream({}, Reply(), target) == b""
+    assert target.stat().st_size == 3 * 262144
+    assert seen and seen[0]["name"] == "video.mp4" and seen[0]["total_mb"] == 0.8
+    assert player.download_status() is None
+
+
+def test_a_failed_deployment_keeps_finished_media_for_the_next_try(tmp_path, monkeypatch):
+    asked = []
+    def host(_config, path, **_kwargs):
+        asked.append(path)
+        return None if path.endswith("second.mp4") and asked.count(path) == 1 else b"bytes of " + path.encode()
+    monkeypatch.setattr(player, "request", host)
+    config = {"show_dir": str(tmp_path)}
+    first, second = tmp_path / ".releases" / "release-a", tmp_path / ".releases" / "release-b"
+    assert player.fetch_media(config, first, "first.mp4") and not player.fetch_media(config, first, "second.mp4")
+    assert player.fetch_media(config, second, "first.mp4") and player.fetch_media(config, second, "second.mp4")
+    assert asked.count("/api/map/media/first.mp4") == 1
+    assert (second / "media" / "first.mp4").read_bytes() == b"bytes of /api/map/media/first.mp4"

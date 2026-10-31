@@ -7,6 +7,13 @@
       "runtimeArgs": ["run", "dev"],
       "port": 5173,
       "env": { "AETHER_DEV_SERVER": "http://localhost:8780" }
+    },
+    {
+      "name": "studio-test-host",
+      "runtimeExecutable": "../AetherStudio/.venv/bin/python",
+      "runtimeArgs": ["e2e/host.py"],
+      "port": 8795,
+      "env": { "AETHER_E2E_PORT": "8795" }
     }
   ]
 }

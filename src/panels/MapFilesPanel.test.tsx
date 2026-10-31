@@ -16,3 +16,12 @@ it('switches between this show and Drive with the review-style tabs', async () =
   expect(screen.queryByText('Open shows here')).toBeNull();
   expect(await screen.findByRole('region', { name: 'Drive files' })).toBeTruthy();
 });
+it('adds media from the header and from files dropped anywhere on the panel', () => {
+  const onAdd = vi.fn(), onFiles = vi.fn();
+  render(<MapFilesPanel documentID="doc" connection={connection} onAdd={onAdd} onFiles={onFiles}><p>pool</p></MapFilesPanel>);
+  fireEvent.click(screen.getByRole('button', { name: 'Add media to this show' }));
+  expect(onAdd).toHaveBeenCalledOnce();
+  const video = new File(['v'], 'Halloween.mp4', { type: 'video/mp4' });
+  fireEvent.drop(screen.getByRole('region', { name: 'Files navigation' }), { dataTransfer: { types: ['Files'], files: [video] } });
+  expect(onFiles).toHaveBeenCalledWith([video]);
+});

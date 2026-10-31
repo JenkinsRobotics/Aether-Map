@@ -1544,7 +1544,7 @@ export default function App() {
       ], { features: "layers", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-map.history-tab", history: <MapHistoryPanel history={document_} writable={file?.writable !== false}/> }).filter(panel=>panel.id!=="part-manager" && panel.id!=="tasks")
         .map(panel=>["create-version","notes","reminders"].includes(panel.id)?{...panel,inToolbar:false}:panel)
         .concat([
-          {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection}>{filesPool}</MapFilesPanel>},
+          {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection} onAdd={() => poolProps.onImport()} onFiles={poolProps.onFiles}>{filesPool}</MapFilesPanel>},
         ]), [
         {
           id: "properties",
@@ -1843,7 +1843,7 @@ export default function App() {
       {createPortal(<div className="map-device-dialog"><Dialog open={managingDevices} title="Devices" onClose={() => setManagingDevices(false)}
         actions={<Button onClick={() => setManagingDevices(false)}>Done</Button>}>
         {/* With the show, so players can be deployed and mirrored from here. */}
-        <DeviceManager show={show} documentID={file?.id ?? null} installerURL={installerURL()} dirty={dirty}
+        <DeviceManager show={show} documentID={file?.id ?? null} revision={file?.revision ?? null} installerURL={installerURL()} dirty={dirty}
           onRoute={(id, name) => edit(current => routeToPlayer(current, id, name))}
           onBake={async (deviceID, status, progress) => {
             // The player's own scene and every scene a hotkey can take it to.

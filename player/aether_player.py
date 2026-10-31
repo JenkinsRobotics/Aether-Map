@@ -113,8 +113,30 @@ def save_config(config: dict) -> None:
         Path(staging.name).replace(path)
 
 
+# A large download in progress: reported in status, so a slow Pi reads as busy, not gone.
+DOWNLOAD = {"name": "", "done": 0, "total": 0}
+HEARTBEAT_SECONDS = 15
+
+
+def _stream(config: dict, reply, target: Path) -> bytes:
+    """Write a reply to `target` in pieces, checking in while it runs."""
+    DOWNLOAD.update(name=target.name.removesuffix(".part"), done=0, total=int(reply.headers.get("Content-Length") or 0))
+    beat = time.monotonic()
+    try:
+        with target.open("wb") as out:
+            while chunk := reply.read(256 * 1024):
+                out.write(chunk)
+                DOWNLOAD["done"] += len(chunk)
+                if time.monotonic() - beat > HEARTBEAT_SECONDS:
+                    beat = time.monotonic()
+                    _post_status(config)
+    finally:
+        DOWNLOAD.update(name="", done=0, total=0)
+    return b""
+
+
 def request(config: dict, path: str, *, data: bytes | None = None, timeout: int = TIMEOUT_SECONDS,
-            auth: bool = True, quiet: bool = False) -> bytes | None:
+            auth: bool = True, quiet: bool = False, stream_to: Path | None = None) -> bytes | None:
     # Until setup names a host there is nothing to call. A device out of the
     # box now boots into the wizard, so this is the normal early state, not a
     # broken install.
@@ -133,7 +155,7 @@ def request(config: dict, path: str, *, data: bytes | None = None, timeout: int 
     )
     try:
         with urllib.request.urlopen(call, timeout=timeout) as reply:
-            return reply.read()
+            return reply.read() if stream_to is None else _stream(config, reply, stream_to)
     except urllib.error.HTTPError as error:
         # A deliberate refusal is different from an unavailable host. Never keep
         # showing a cached deployment after the host revokes its device/account.
@@ -246,7 +268,7 @@ def pull_show(config: dict) -> None:
 
         if show_dir.is_dir():
             shutil.copytree(show_dir, staging, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(".releases", ".current", ".current.part"),
+                            ignore=shutil.ignore_patterns(".releases", ".current", ".current.part", ".media"),
                             copy_function=copy_cached)
         update_renderer = config.get("permissions", {}).get("allow_updates", True)
         if (update_renderer or not (staging / "index.html").is_file()) and not fetch_app(config, staging):
@@ -265,6 +287,11 @@ def pull_show(config: dict) -> None:
         config["show_name"] = str(show.get("name") or "")
         save_config(config)
         log(f"deployed {show.get('name')}")
+        # The published show holds its media now; keep the cache to what it uses.
+        wanted = {media.get("file") for media in layout.get("media", [])}
+        for cached in (root / ".media").glob("*"):
+            if cached.name not in wanted:
+                cached.unlink(missing_ok=True)
         # Keep the previous generation for already-open HTTP requests. Only
         # directories created by this publisher are eligible for cleanup.
         for old in releases.glob("release-*"):
@@ -301,11 +328,14 @@ def write_layout(show_dir: Path, layout: dict) -> None:
 
 
 def fetch_app(config: dict, show_dir: Path) -> bool:
-    raw = request(config, "/api/map/app.zip")
+    # Streamed beside the release, so the screen can show its progress.
+    bundle = show_dir.parent / (show_dir.name + "-app.zip")
+    raw = request(config, "/api/map/app.zip", stream_to=bundle)
     if raw is None:
+        bundle.unlink(missing_ok=True)
         return False
     try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        with zipfile.ZipFile(io.BytesIO(raw) if raw else bundle) as archive:
             if "index.html" not in archive.namelist():
                 log("app bundle has no index.html")
                 return False
@@ -325,6 +355,8 @@ def fetch_app(config: dict, show_dir: Path) -> bool:
     except (zipfile.BadZipFile, OSError) as error:
         log(f"app bundle failed ({error})")
         return False
+    finally:
+        bundle.unlink(missing_ok=True)
     return True
 
 
@@ -336,13 +368,23 @@ def fetch_media(config: dict, show_dir: Path, name: str) -> bool:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_file():
         return True
-    raw = request(config, "/api/map/media/" + name)
-    if raw is None:
-        return False
-    # Write beside and rename: a half-file must never reach the projector.
-    staging = target.with_name(target.name + ".part")
-    staging.write_bytes(raw)
-    staging.replace(target)
+    # Finished files wait in a cache beside the releases, so a deployment that
+    # fails partway resumes with what it already has instead of starting over.
+    cached = Path(config.get("show_dir") or show_dir.parent) / ".media" / name
+    if not cached.is_file():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        # Write beside and rename: a half-file must never reach the projector.
+        part = cached.with_name(name + ".part")
+        raw = request(config, "/api/map/media/" + name, stream_to=part)
+        if raw is None:
+            return False
+        if raw:
+            part.write_bytes(raw)
+        part.replace(cached)
+    try:
+        os.link(cached, target)
+    except OSError:
+        shutil.copy2(cached, target)
     return True
 
 
@@ -643,6 +685,7 @@ def device_status(config: dict) -> dict:
     problems = ("failed", "refused", "invalid")
     return {
         "player_version": player_version(),
+        "download": download_status(),
         "app_release": release.name if release != root else "",
         "show": {"id": config.get("document"), "revision": config.get("revision")},
         "uptime_s": int(time.monotonic() - STARTED),
@@ -682,6 +725,14 @@ def render_health():
     return {**RENDER["report"], "age_s": int(time.monotonic() - RENDER["at"])}
 
 
+def download_status() -> dict | None:
+    if not DOWNLOAD["name"]:
+        return None
+    return {"name": DOWNLOAD["name"], "kind": "renderer" if DOWNLOAD["name"].endswith("-app.zip") else "media",
+            "done_mb": round(DOWNLOAD["done"] / 1048576, 1),
+            "total_mb": round(DOWNLOAD["total"] / 1048576, 1) if DOWNLOAD["total"] else None}
+
+
 # When Studio last answered a check-in: the menu's "connected" is this, not a guess.
 CONTACT = {"at": 0.0}
 ONLINE_SECONDS = 60
@@ -700,7 +751,7 @@ def menu_status(config: dict) -> dict:
         "contact_age_s": int(time.time() - contact) if contact else None,
         "show": config.get("show_name") or "", "revision": config.get("revision"),
         "address": local_address(config), "temperature_c": temperature,
-        "player_version": player_version(), "render": render_health(),
+        "player_version": player_version(), "render": render_health(), "download": download_status(),
         "updated_age_s": int(time.time() - (config.get("last_update") or {}).get("at", 0)) if config.get("last_update") else None,
     }
 
@@ -930,6 +981,11 @@ body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,bod
 #result-title{font:800 7vh system-ui;margin:0 0 1.5vh;letter-spacing:-.02em}#result-detail{font:600 3.8vh/1.3 system-ui;color:#555;margin:0 0 4.5vh;overflow-wrap:anywhere}#result-detail:empty{display:none}
 #result-ok{width:100%;padding:2.8vh;border:0;border-radius:2vh;background:#1f6feb;color:#fff;font:800 4.6vh system-ui;cursor:pointer}
 #result-ok:focus{outline:.6vh solid #111;outline-offset:.4vh}#result-ok[hidden]{display:none}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
+/* A deployment arriving: progress over whatever is on screen, never a blank wall. */
+#download{position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:5;width:min(64vw,1000px);box-sizing:border-box;padding:3vh 3vw;
+  border-radius:2.4vh;background:rgba(10,14,24,.92);text-align:left}#download[hidden]{display:none}
+#download-title{font:800 4vh system-ui;margin:0 0 2vh}#download-bar{height:1.8vh;border-radius:1vh;background:#2a3142;overflow:hidden}
+#download-fill{height:100%;width:0;background:#1f6feb;transition:width .5s}#download-detail{font:600 2.8vh system-ui;color:#c9d2e0;margin:1.6vh 0 0}
 #hint{position:fixed;right:24px;bottom:16px;z-index:5;margin:0;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.6);font-size:18px}
 </style></head><body><h1>Aether Map</h1><strong id="code"></strong>
 <p id="status">Starting…</p><p id="detail" class="detail"></p>
@@ -946,6 +1002,7 @@ body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,bod
 <div id="result" hidden role="alertdialog" aria-labelledby="result-title"><div id="result-card"><div id="result-icon"></div>
 <h2 id="result-title"></h2><p id="result-detail"></p>
 <div id="result-buttons"><button id="result-yes" hidden>Yes</button><button id="result-ok" onclick="closeResult()">OK</button></div></div></div>
+<div id="download" hidden><p id="download-title">Downloading a new show</p><div id="download-bar"><div id="download-fill"></div></div><p id="download-detail"></p></div>
 <p id="hint" hidden>Esc · menu</p><script>
 // This screen has no keyboard. While setup is unfinished it says what to join
 // and where to go; the operator answers on a phone.
@@ -980,7 +1037,7 @@ const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/360
 // Someone at the projector needs to know at a glance whether this device is healthy.
 function describe(m){if(!m)return'';return[
 (m.online?'● Connected to ':'○ Not connected to ')+(m.server||'Aether Studio')+(m.online||m.contact_age_s==null?'':' · last contact '+ago(m.contact_age_s))+(m.online?'':' · playing its saved copy'),
-'Show: '+(m.show||'none deployed')+(m.revision?' · revision '+m.revision:''),
+'Show: '+(m.show||'none deployed')+(m.revision?' · revision '+m.revision:'')+(m.download?' · downloading '+m.download.done_mb+(m.download.total_mb?' of '+m.download.total_mb:'')+' MB':''),
 'Display: '+(m.render?m.render.fps+' fps'+(m.render.webgl?'':' · no WebGL')+(m.render.error?' · '+m.render.error:''):'no report yet'),
 'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version+(m.updated_age_s!=null?' (updated '+ago(m.updated_age_s)+')':'')].join('\\n');}
 function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
@@ -1040,6 +1097,10 @@ if(!qr.hidden){
 if(step!=='done' || !s.ready || !s.claimed)document.getElementById('saved-show')?.remove();
 if($('menu'))$('menu').hidden=!(step==='done'&&s.ready&&s.claimed&&home);
 if($('menu-status'))$('menu-status').textContent=describe(s.menu);
+const dl=s.menu&&s.menu.download,box=$('download');
+if(box){box.hidden=!dl;if(dl){const pct=dl.total_mb?Math.min(100,Math.round(dl.done_mb/dl.total_mb*100)):null;
+  $('download-fill').style.width=(pct??25)+'%';
+  $('download-detail').textContent=(dl.kind==='renderer'?'Show player':'Video')+' \u00b7 '+dl.done_mb+(dl.total_mb?' of '+dl.total_mb:'')+' MB'+(pct!=null?' \u00b7 '+pct+'%':'');}}
 if($('menu-name'))$('menu-name').textContent=s.name||'';
 if(step!=='done'){
   document.querySelector('h1').textContent=SAY[step][0];

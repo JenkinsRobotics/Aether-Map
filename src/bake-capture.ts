@@ -26,7 +26,7 @@ export async function recordBake(show: MapShow, sceneID: string, box: { width: n
   const scene = show.scenes.find(s => s.id === sceneID);
   if (!scene) throw new Error('That scene no longer exists.');
   if (typeof CropTarget === 'undefined' || typeof MediaStreamTrackProcessor === 'undefined' || typeof VideoEncoder === 'undefined')
-    throw new Error('Baking needs a current version of Chrome on a computer.');
+    throw new Error('Baking needs Chrome: open Aether Map in Chrome on this computer to bake. Safari and Firefox cannot record one part of a page.');
   const program = bakeShow(show, sceneID), size = bakeSize(sceneSize(show, scene), box);
   const durationS = Math.max(timelineDuration(program), 1 / BAKE_FPS), total = Math.max(1, Math.round(durationS * BAKE_FPS));
   const codec = size.width * size.height <= 1280 * 720 ? 'avc1.4d401f' : 'avc1.4d4028';
@@ -44,7 +44,13 @@ export async function recordBake(show: MapShow, sceneID: string, box: { width: n
   const status = document.createElement('p');
   status.style.cssText = 'position:absolute;left:0;right:0;bottom:16px;margin:0;text-align:center';
   status.textContent = `Baking ${scene.name}… keep this tab in front.`;
-  cover.append(frame, status);
+  // The render as it happens, with how far along it is.
+  const bar = document.createElement('div'), fill = document.createElement('div');
+  bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Bake progress');
+  bar.style.cssText = 'position:absolute;left:25%;right:25%;bottom:44px;height:8px;border-radius:4px;background:#2a3142;overflow:hidden';
+  fill.style.cssText = 'height:100%;width:0;background:#1f6feb';
+  bar.append(fill);
+  cover.append(frame, bar, status);
   document.body.append(cover);
   const stream: MediaStream[] = [];
   try {
@@ -94,7 +100,9 @@ export async function recordBake(show: MapShow, sceneID: string, box: { width: n
       picture.close();
       while (encoder.encodeQueueSize > 8) await sleep(5);
       progress(i + 1, total);
-      status.textContent = `Baking ${scene.name}… ${Math.round((i + 1) / total * 100)}% · keep this tab in front.`;
+      const percent = Math.round((i + 1) / total * 100);
+      fill.style.width = `${percent}%`; bar.setAttribute('aria-valuenow', String(percent));
+      status.textContent = `Baking ${scene.name}… ${percent}% · frame ${i + 1} of ${total} · keep this tab in front.`;
     }
     await encoder.flush();
     if (failure) throw failure;

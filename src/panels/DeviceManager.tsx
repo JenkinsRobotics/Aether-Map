@@ -11,6 +11,7 @@ import { PairDeviceForm } from './PairDeviceForm';
 import { deploymentReadiness } from '../deployment-readiness';
 import { DeviceRemote } from './DeviceRemote';
 import { deploySavedShow } from '../deploy-to-player';
+import { DeployProgress } from './DeployProgress';
 import { startLiveEdit, stopLiveEdit, useLiveEdit } from '../live/live-edit';
 
 /**
@@ -40,8 +41,10 @@ function useAuthorityFingerprint(): string | null {
   return value;
 }
 
-export function DeviceManager({ documentID, installerURL, dirty, show, onRoute, onBake }: {
+export function DeviceManager({ documentID, revision = null, installerURL, dirty, show, onRoute, onBake }: {
   show?: MapShow;
+  /** The saved revision being deployed, so progress knows when the player has it. */
+  revision?: number | null;
   /** Renders this player's scenes into videos it plays instead of rendering them. */
   onBake?: (deviceID: string, status: MapDevice['status'], progress: (text: string) => void) => Promise<void>;
   /** Adds an output for a player to the open show, so it can deploy and go live. */
@@ -83,6 +86,8 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute, 
   const showName = (id: string) => shows.find(f => f.id === id)?.name.replace(/\.aethermap$/i, '') ?? 'a saved show';
   const [nameDraft, setNameDraft] = useState("");
   const [baking, setBaking] = useState<{ id: string; text: string } | null>(null);
+  // Which deployment is being followed in the progress window: player and show.
+  const [following, setFollowing] = useState<{ id: string; file: string } | null>(null);
   const bake = (device: MapDevice) => void act(async () => {
     setBaking({ id: device.id, text: 'Choose this tab when the browser asks what to share.' });
     try { await onBake!(device.id, device.status, text => setBaking({ id: device.id, text })); }
@@ -157,9 +162,9 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute, 
                     ? <Button onClick={stopLiveEdit}>End live</Button>
                     : <Button disabled={!documentID || !online(device) || !!readiness?.blockers.length} onClick={() => goLive(device.id, running)}>Go live</Button>)}
                   {standalone && onBake && readiness?.output && <Button disabled={baking !== null || !!readiness.blockers.length} onClick={() => bake(device)}>Bake video</Button>}
-                  {standalone && documentID && <Button disabled={dirty || running || !!readiness?.blockers.length}
-                    onClick={() => void act(() => devices.assign(device.id, documentID))}>
-                    {running ? "Assigned" : "Deploy this show"}
+                  {standalone && documentID && <Button disabled={dirty || !!readiness?.blockers.length}
+                    onClick={() => void act(async () => { if (!running) await devices.assign(device.id, documentID); setFollowing({ id: device.id, file: documentID }); })}>
+                    {running ? "Deployment status" : "Deploy this show"}
                   </Button>}
                   {standalone && !documentID && <Button primary={!device.document} onClick={() => setChoosing({ id: device.id, name: device.name, file: device.document ?? shows[0]?.id ?? '' })}>
                     {device.document ? "Change show…" : "Deploy a show…"}</Button>}
@@ -196,13 +201,15 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute, 
       <Dialog open={choosing !== null} title={`Deploy to ${choosing?.name ?? ''}`} onClose={() => setChoosing(null)}
         actions={<><Button onClick={() => setChoosing(null)}>Cancel</Button>
           <Button primary disabled={!choosing?.file} onClick={() => { const target = choosing; setChoosing(null);
-            if (target) void act(async () => setDeployNotes({ id: target.id, notes: await deploySavedShow(target.file, target.id, target.name, list.find(d => d.id === target.id)?.status) })); }}>Deploy</Button></>}>
+            if (target) void act(async () => { setDeployNotes({ id: target.id, notes: await deploySavedShow(target.file, target.id, target.name, list.find(d => d.id === target.id)?.status) }); setFollowing({ id: target.id, file: target.file }); }); }}>Deploy</Button></>}>
         <p className="map-dialog-lead">The player downloads the show and its media, then plays it on its own, offline and after restarts. A show without an output for this player plays its active scene.</p>
         <FieldRow label="Show"><SelectField aria-label="Show to deploy" value={choosing?.file ?? ''}
           options={shows.map(f => ({ value: f.id, label: f.name.replace(/\.aethermap$/i, '') }))}
           onChange={e => setChoosing(c => c && { ...c, file: e.target.value })} /></FieldRow>
       </Dialog>
 
+      {following && list.find(d => d.id === following.id) && <DeployProgress device={list.find(d => d.id === following.id)!}
+        documentID={following.file} revision={following.file === documentID ? revision : null} nowS={nowS} onClose={() => setFollowing(null)} />}
       <Dialog open={pairing} title="Pair a device" onClose={() => { if (!pairingBusy) setPairing(false); }}>
         <PairDeviceForm onBusyChange={setPairingBusy} onCancel={() => setPairing(false)} onPaired={() => {
           setPairing(false); setPairingBusy(false); void refresh();

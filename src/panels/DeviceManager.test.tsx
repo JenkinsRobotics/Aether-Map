@@ -196,6 +196,13 @@ it('says whether the screen is drawing, from the show page report', async () => 
   expect(displayState({ ...status, render: { fps: 24, webgl: true, error: '', age_s: 600 } })).toMatch(/not drawing.*Restart player/);
 });
 
+it('says when a player is still downloading its show', async () => {
+  const { downloadState } = await import('./DeviceRemote');
+  const status = { show: { id: 'cube', revision: 4 } } as Parameters<typeof downloadState>[0];
+  expect(downloadState(status)).toBeNull();
+  expect(downloadState({ ...status, download: { name: 'm1.mp4', done_mb: 12.5, total_mb: 22.7 } })).toBe('Downloading the show · m1.mp4 · 12.5 of 22.7 MB');
+});
+
 it('updates every managed player at once', async () => {
   const status = { player_version: 'abc', app_release: '', show: { id: null, revision: null }, uptime_s: 1, system_uptime_s: 1, disk_free_mb: 1, temperature_c: 1,
     model: 'Pi', os: '', hostname: '', address: '', permissions: {}, last_error: '', update_pending: false };
@@ -220,4 +227,15 @@ it('bakes a routed player\'s show and reports progress until it finishes', async
   finish();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Bake video' }) as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByText('Baking Canvas 1 · 40%')).toBeNull();
+});
+
+it('opens a deployment progress window when the open show is deployed', async () => {
+  const { emptyShow } = await import('../document');
+  const show = emptyShow(), routed = { ...show, outputs: [{ ...show.outputs[0], kind: 'edge' as const, deviceId: 'pi' }] };
+  render(<DeviceManager show={routed} documentID="doc" revision={3} dirty={false} installerURL="https://studio.test/api/map/install.sh" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Deploy this show' }));
+  await waitFor(() => expect(devices.assign).toHaveBeenCalledWith('pi', 'doc'));
+  expect(await screen.findByRole('list', { name: 'Deployment progress' })).toBeTruthy();
+  expect(screen.getByText('Sent to Porch')).toBeTruthy();
+  expect(screen.getByText('Waiting for the player to check in')).toBeTruthy();
 });

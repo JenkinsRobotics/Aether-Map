@@ -1638,6 +1638,8 @@
 /* CAD's Files panel (CADFilesPanel.css): review-style tabs over This show | Drive. */
 .map-files-panel { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .map-files-panel-heading { margin: 4px 8px 14px; }
+/* The Files header's action is adding media; panel notifications live elsewhere. */
+.map-files-panel-heading .aui-panel-notifications-button { display: none; }
 .map-files-panel-scopes { margin: 0 8px; }
 .map-files-panel-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .map-files-panel-content > * { flex: 1; min-height: 0; }
@@ -1648,3 +1650,14 @@
 .map-drive-browser .aui-tab-browser-items > li { display: flex; align-items: center; }
 .map-drive-browser .aui-tab-browser-row { flex: 1; min-width: 0; padding-right: 6px; }
 .map-drive-browser .aui-tab-browser-items > li > .aui-icon-button { margin-right: 8px; flex-shrink: 0; }
+
+/* Deployment progress: each step of the handoff to a player, as it reports it. */
+.map-deploy-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; min-width: min(420px, 80vw); }
+.map-deploy-steps li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+.map-deploy-steps li[data-state="waiting"] { opacity: .5; }
+.map-deploy-mark { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 800;
+  border: 2px solid var(--aether-color-border, #555); }
+.map-deploy-steps li[data-state="done"] .map-deploy-mark { background: var(--aether-color-accent, #1f6feb); border-color: transparent; color: #fff; }
+.map-deploy-steps li[data-state="active"] .map-deploy-mark { border-color: var(--aether-color-accent, #1f6feb); color: var(--aether-color-accent, #1f6feb); }
+.map-deploy-bar { height: 8px; border-radius: 4px; background: var(--aether-color-bg-hover, #333); overflow: hidden; margin-top: 8px; }
+.map-deploy-bar > div { height: 100%; background: var(--aether-color-accent, #1f6feb); transition: width .5s; }
