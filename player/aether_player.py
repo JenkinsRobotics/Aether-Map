@@ -1066,7 +1066,10 @@ if(step!=='done'){
   if(document.body.dataset.liveCast==='playing'){
     frame.dataset.resume=url;
     if(frame.getAttribute('src')!=='about:blank')frame.src='about:blank';
-  }else if(frame.getAttribute('src')!==url)frame.src=url;
+  // While an editor is live, each autosave is a new saved revision; reloading
+  // for it would blank the projector mid-edit. The next poll after live ends loads it.
+  }else if(document.body.dataset.liveCast==='live'){}
+  else if(frame.getAttribute('src')!==url)frame.src=url;
 }
 
 else{document.querySelector('h1').textContent='Aether Map';

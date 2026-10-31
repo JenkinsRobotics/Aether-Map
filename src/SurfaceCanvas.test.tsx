@@ -54,7 +54,7 @@ function renderCanvas(
     onCorners?: (id: string, corners: Quad) => void;
     selectedID?: string | null; onCrop?: (crop: OutputCrop) => void;
     outputID?: string | null;
-    onSelectScene?: (sceneID: string) => void;
+    onSelectScene?: (sceneID: string) => void; onSelect?: (id: string | null) => void;
     onMoveToScene?: (id: string, sceneID: string | null, offset: Point) => void } = {},
 ) {
   // jsdom has no layout, so ResizeObserver never fires and the view stays at
@@ -76,7 +76,7 @@ function renderCanvas(
       selectedID={options.selectedID === undefined ? "s1" : options.selectedID}
       outputID={options.outputID}
       onCrop={options.onCrop}
-      onSelect={() => {}}
+      onSelect={options.onSelect ?? (() => {})}
       onSelectScene={options.onSelectScene ?? (() => {})}
       onMoveToScene={options.onMoveToScene}
       onGeometry={() => {}}
@@ -647,6 +647,14 @@ describe("mapping scene consistency and mask editing", () => {
     const { container } = renderCanvas(showWithSurface(), { tool: "node", onMaskShape });
     fireEvent.doubleClick(container.querySelector(".map-canvas-host")!, { clientX: 510, clientY: 72 });
     expect(onMaskShape).toHaveBeenCalledWith("s1", 0, [CORNERS[0], [510, 72], ...CORNERS.slice(1)]);
+  });
+  it("keeps the surface selected when a press lands just outside its outline, so a double-click there adds a point", () => {
+    const onSelect = vi.fn();
+    const { container } = renderCanvas(showWithSurface(), { tool: "node", onSelect });
+    const host = container.querySelector(".map-canvas-host")!;
+    fireEvent.pointerDown(host, { clientX: 510, clientY: 66, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(host, { clientX: 510, clientY: 66, pointerId: 1 });
+    expect(onSelect).not.toHaveBeenCalled();
   });
   it("Delete removes the selected mask point, never its surface; triangles retain three points", () => {
     const onMaskShape = vi.fn(), onDelete = vi.fn();

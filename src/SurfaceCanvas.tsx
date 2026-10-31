@@ -507,6 +507,14 @@ export function SurfaceCanvas({
           );
           return;
         }
+        // Node editing: a press on the selected surface's outline is the first
+        // half of a double-click that adds a point there, not a click elsewhere
+        // that would select the layer behind it or nothing.
+        if (warp && selectedLayer) {
+          const visible = animateSurface(selectedLayer, timeS, surfaceMotion), at = toRaster(event);
+          const shapes = visible.masks.length ? visible.masks : [visible.corners];
+          if (shapes.some((_, i) => nearestCurveEdge({ ...visible, masks: shapes }, i, at, 10 / scale))) return;
+        }
         interaction.surfaceDown(event, toRaster(event), pickableLayers(toRaster(event)));
       }}
       onPointerMove={(event) => {

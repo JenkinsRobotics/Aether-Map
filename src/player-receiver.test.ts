@@ -142,3 +142,16 @@ it('shows a scannable local image only while unclaimed and rotates it with the c
   claimed = true; await vi.advanceTimersByTimeAsync(2000);
   expect(image.hidden).toBe(true); expect(image.hasAttribute('src')).toBe(false);
 });
+it('keeps the live show on screen while autosaves publish new revisions, then loads the latest when live ends', async () => {
+  session = { id: 'live1', offer: { type: 'offer', sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n' } };
+  start(true); await flush(); const frame = document.querySelector('iframe')!;
+  const peer = Peer.instances[0] as Peer & { ondatachannel?: (event: { channel: { label: string; onmessage?: (m: { data: string }) => void } }) => void };
+  const channel: { label: string; onmessage?: (m: { data: string }) => void } = { label: 'aether-live' };
+  peer.ondatachannel?.({ channel }); channel.onmessage?.({ data: '{"scenes":[]}' }); await flush();
+  expect(document.body.dataset.liveCast).toBe('live');
+  generation = 'two'; await vi.advanceTimersByTimeAsync(4000);
+  expect(frame.getAttribute('src')).toContain('release=one');
+  session = null; await vi.advanceTimersByTimeAsync(4000);
+  expect(document.body.dataset.liveCast).toBeUndefined();
+  expect(frame.getAttribute('src')).toContain('release=two');
+});
