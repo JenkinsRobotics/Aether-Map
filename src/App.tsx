@@ -1496,12 +1496,15 @@ export default function App() {
               // A picked clip's layers, editable here as in Content (duplicate,
               // reorder, hide...); adding a layer and the board open in Content.
               scenePick ? <div className="map-visual-layers">
+                  {/* Say what picking did: this clip is ready to place, these are its own layers. */}
+                  <p className="map-hint" role="status"><strong>{scenePick.name}</strong> is picked. Click surfaces under Apply to surfaces to play it there.
+                    {timelineVisuals(show, scenePick.id).length ? ' Its own layers are below.' : ' It has no layers yet: add your video to it in Content.'}</p>
                   <VisualAssetsPanel ariaLabel="Clip visuals" view={visualsView} onView={pickVisualsView} addLabel="Add layer in Content" urls={urls} show={{ ...show, activeTimelineID: scenePick.id }} selectedID={null}
                     onSelect={() => {}} onChange={assets.change} onRemove={assets.remove} onRemoveMany={assets.removeMany} onDuplicate={(_, clip) => edit(s => duplicateVisual(s, clip.id))} onMove={assets.move} onDrop={assets.drop}
                     onAdd={() => { setOpenClipID(scenePick.id); enterMode('content'); }} />
                   <div className="map-feature-buttons">
                     <Button primary onClick={() => { setOpenClipID(scenePick.id); enterMode('content'); }}>Edit in Content</Button>
-                    <Button onClick={() => setScenePickID(null)}>Scene visuals</Button>
+                    <Button onClick={() => setScenePickID(null)}>Back to scene layers</Button>
                   </div>
                 </div>
               : <TreePanelSplit primaryLabel="Layers" secondaryLabel="Canvases and scenes" storageKey="aether-map.media-scenes-split" primary={

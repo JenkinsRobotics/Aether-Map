@@ -15,7 +15,7 @@ const run = promisify(execFile);
 test("pair, deploy, update, replace and stop the real local player", async ({ page, context, baseURL }, info) => {
   await signIn(page, baseURL!);
   const post = async (path: string, data: object) => {
-    const response = await page.request.post(path, { headers: { Origin: baseURL! }, data });
+    const response = await context.request.post(path, { headers: { Origin: baseURL! }, data });
     expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
     return response.json();
   };
@@ -44,12 +44,16 @@ test("pair, deploy, update, replace and stop the real local player", async ({ pa
   const announcement = await post("/api/map/devices/announce", { device_id: deviceID, name: "Test projector", pairing_secret: pairingSecret });
   // Pairing and deploying players is a command of the Outputs collection; which
   // player an output uses is a property of that output.
-  await openPanel(page, "Outputs");
-  await (await command(page, "Output controls", "Devices")).click();
+  // Players are managed from the Show workspace's Players tree.
+  await switchWorkspace(page, "Show");
+  await page.getByRole("group", { name: "Players" }).getByRole("button", { name: "Players", exact: true }).click();
   await page.getByRole("button", { name: "Pair a device" }).click();
   await page.getByPlaceholder("000000").fill(announcement.code);
   await page.getByRole("button", { name: "Pair", exact: true }).click();
   await expect(page.getByRole("button", { name: "Deploy this show" })).toBeVisible();
+  // A show plays on a player through an edge output for it; autosave saves that before deploying.
+  await page.getByRole("button", { name: "Add output for this player" }).click();
+  await expect(page.getByRole("button", { name: "Deploy this show" })).toBeEnabled({ timeout: 15_000 });
   const denied = await page.request.post("/api/map/devices/announce", { data: { device_id: deviceID } });
   expect(denied.status()).toBe(403);
   const paired = await post("/api/map/devices/announce", { device_id: deviceID, name: "Test projector", pairing_secret: pairingSecret });
@@ -60,8 +64,9 @@ test("pair, deploy, update, replace and stop the real local player", async ({ pa
   const configFile = join(directory, "config.json");
   await writeFile(configFile, JSON.stringify({ server_url: baseURL, device_id: deviceID,
     token: paired.token, pairing_secret: pairingSecret, show_dir: showDir, port: 0 }), { mode: 0o600 });
-  const python = resolve("../.venv/bin/python");
-  const player = resolve("../aether-player/aether_player.py");
+  // The same interpreter as the test host, and this checkout's player.
+  const python = resolve("../AetherStudio/.venv/bin/python");
+  const player = resolve("player/aether_player.py");
   const server = spawn(python, ["-u", "e2e/serve-player.py", configFile], { stdio: ["ignore", "pipe", "pipe"] });
   try {
     const port = await new Promise<number>((resolvePort, reject) => {
@@ -75,19 +80,21 @@ test("pair, deploy, update, replace and stop the real local player", async ({ pa
     await page.getByRole("button", { name: "Deploy this show" }).click();
     const pull = () => run(python, [player, "--config", configFile, "--once"]);
     await pull();
-    await expect(screen).toHaveURL(/index.html\?output=1/);
-    await expect(screen.locator(".map-surface img")).toBeVisible();
-    await expect(screen.locator(".map-setup-background, .map-overlay, .map-doc-brand")).toHaveCount(0);
-    expect(await screen.locator(".map-surface img").getAttribute("src")).toBe(`media/${mediaName}`);
-    expect((await readFile(join(showDir, "media", mediaName))).length).toBeGreaterThan(0);
-    const before = await screen.locator(".map-surface img").evaluate((el) => (el as HTMLElement).style.transform);
-    // Opening legacy fixtures upgrades their timelines and autosaves a revision.
-    await expect(page.locator(".map-save-state")).toHaveText("Saved");
+    // The start page keeps its menu and progress card, and plays the show in a frame.
+    await expect(screen.locator("#saved-show")).toHaveAttribute("src", /index.html\?output=1/);
+    const shown = screen.frameLocator("#saved-show");
+    await expect(shown.locator(".map-surface img")).toBeVisible();
+    await expect(shown.locator(".map-setup-background, .map-overlay, .map-doc-brand")).toHaveCount(0);
+    expect(await shown.locator(".map-surface img").getAttribute("src")).toBe(`media/${mediaName}`);
+    expect((await readFile(join(showDir, ".current", "media", mediaName))).length).toBeGreaterThan(0);
+    const before = await shown.locator(".map-surface img").evaluate((el) => (el as HTMLElement).style.transform);
+    // The editor's own autosaves would race the revisions saved below; it has done its part.
+    await page.close();
     const current = await post("/api/library/read", { app: "map", id: first.id });
     show.scenes[0].surfaces[0].corners[0] = [80, 45];
     await post("/api/library/save", { app: "map", id: first.id, expected_revision: current.revision, data_base64: bytes() });
     await pull();
-    await expect.poll(() => screen.locator(".map-surface img").evaluate((el) => (el as HTMLElement).style.transform)).not.toBe(before);
+    await expect.poll(() => shown.locator(".map-surface img").evaluate((el) => (el as HTMLElement).style.transform)).not.toBe(before);
 
     // Generated effects and recorded hands travel with a show and render locally.
     const shader = newSurface(show.output, 1);
@@ -107,16 +114,15 @@ test("pair, deploy, update, replace and stop the real local player", async ({ pa
     await post("/api/map/devices/assign", { device_id: deviceID, document: replacement.id });
     await pull();
     expect(JSON.parse(await readFile(configFile, "utf8")).document).toBe(replacement.id);
-    await page.close();
     // The screen may reach only its local player, even while the test host remains up.
     await screen.route("**/*", (route) => new URL(route.request().url()).port === String(port) ? route.continue() : route.abort());
     await screen.reload();
-    await expect(screen.locator(".map-surface img")).toBeVisible();
-    await expect(screen.locator(".map-shader canvas")).toBeVisible();
-    await expect(screen.locator(".map-tracker")).toHaveAttribute("data-hands", "1");
-    const generatedBefore = await screen.locator(".map-shader canvas").screenshot();
+    await expect(shown.locator(".map-surface img")).toBeVisible();
+    await expect(shown.locator(".map-shader canvas")).toBeVisible();
+    await expect(shown.locator(".map-tracker")).toHaveAttribute("data-hands", "1");
+    const generatedBefore = await shown.locator(".map-shader canvas").screenshot();
     await screen.waitForTimeout(200);
-    expect((await screen.locator(".map-shader canvas").screenshot()).equals(generatedBefore)).toBe(false);
+    expect((await shown.locator(".map-shader canvas").screenshot()).equals(generatedBefore)).toBe(false);
     await screen.screenshot({ path: info.outputPath("local-player-projection.png") });
 
     // Use the authenticated request context after closing the editor.
@@ -125,7 +131,7 @@ test("pair, deploy, update, replace and stop the real local player", async ({ pa
     });
     expect(stop.ok()).toBe(true);
     await pull();
-    await expect(screen.locator(".map-surface")).toHaveCount(0);
+    await expect(shown.locator(".map-surface")).toHaveCount(0);
     await screen.screenshot({ path: info.outputPath("local-player-stopped.png") });
   } finally {
     const exited = once(server, "exit");

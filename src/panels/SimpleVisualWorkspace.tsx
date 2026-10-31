@@ -100,7 +100,7 @@ export function SimpleVisualWorkspace({ show, urls, selectedID, timeS, playing, 
 export function VisualThumbnail({ source, show, urls }: { source: Surface['source']; show: MapShow; urls: Record<string, string> }) {
   const media = show.media.find(m => m.id === source.mediaId);
   return <span className="map-simple-thumbnail" style={source.fill ? { background: source.fill } : undefined}>
-    {source.shader ? <ShaderThumbnail shader={source.shader} /> : media && urls[media.id] ? media.kind === 'video' ? <video src={urls[media.id]} preload="metadata" muted /> : <img src={urls[media.id]} alt="" />
+    {source.shader ? <ShaderThumbnail shader={source.shader} /> : media && urls[media.id] ? media.kind === 'video' ? <video src={`${urls[media.id]}#t=${Math.min(5, (media.duration ?? 4) / 4)}`} preload="metadata" muted playsInline /> : <img src={urls[media.id]} alt="" />
       : source.drawing ? <DrawnMedia drawing={{ ...source.drawing, replay: undefined }} rect={source.rect} style={{ width: '100%', height: '100%' }} /> : source.text ? <span>{source.text.text}</span> : source.fill ? null : <AetherIcon name={source.drawing ? 'brush' : source.webcam ? 'camera' : 'palette'} />}
   </span>;
 }

@@ -136,3 +136,16 @@ it('imports media files dropped from the computer and ignores anything else', ()
   fireEvent.drop(screen.getByLabelText('Media pool'), { dataTransfer: { types: ['Files'], files: [video, note] } });
   expect(onFiles).toHaveBeenCalledWith([video]);
 });
+
+it('shows a clip by its first picture, and an empty clip by the clip icon', async () => {
+  const { newVisual } = await import('../visual-document');
+  const show = createClip(emptyShow(), 'Clip 1'), clip = show.timelines!.at(-1)!;
+  const track = { id: 'clip-track', name: 'V1', kind: 'video' as const, timelineID: clip.id, targets: [], enabled: true, locked: false };
+  const green = { ...newVisual(show, { mediaId: null, rect: [0, 0, 10, 10], fill: '#00ff00' }, []), id: 'green', trackID: track.id };
+  const filled = { ...show, tracks: [...(show.tracks ?? []), track], visuals: [...(show.visuals ?? []), green] };
+  const { unmount } = render(<Host a={actions()} initial={filled} />);
+  expect((items().getByRole('button', { name: /^Clip 1/ }).querySelector('.map-simple-thumbnail') as HTMLElement).style.background).toMatch(/0, 255, 0|#00ff00/);
+  unmount();
+  render(<Host a={actions()} initial={show} />);
+  expect(items().getByRole('button', { name: /^Clip 1/ }).querySelector('.map-simple-thumbnail')).toBeNull();
+});

@@ -527,6 +527,7 @@ describe("Aether Map", () => {
     fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
     changeWorkspace('Scene');
     fireEvent.click(openPool().getByRole('button', { name: /^Clip 1/ }));
+    expect(screen.getByText(/is picked\. Click surfaces under Apply to surfaces/).textContent).toContain('Its own layers are below.');
     fireEvent.click(within(screen.getByRole('group', { name: 'Asset surface assignments' })).getByRole('button', { name: /Surface 1/ }));
     expect(openPool().getByRole('button', { name: /^Clip 1/ }).textContent).toContain('1 use');
     const layers = () => within(screen.getByRole('list', { name: 'Clip visuals' })).getAllByRole('button', { name: /^Select / });

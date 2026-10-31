@@ -2,9 +2,9 @@ import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react
 import { AetherIcon, ListToolMenu, Menu, MenuButton, SegmentedControl, TextField, type MenuItem } from '@aether/ui';
 import type { MapShow } from '../document';
 import { projectClips } from '../compound-clips';
-import { POOL_DRAG_TYPE, poolUses, removePoolAsset } from '../media-pool';
+import { POOL_DRAG_TYPE, poolUses, removePoolAsset, visualSource } from '../media-pool';
 import { addBin, duplicatePoolAsset, moveToBin, poolBins, removeBin, renameBin, type PoolRef } from '../media-bins';
-import { TIMELINE_DRAG_PREFIX, timelineUses } from '../timelines';
+import { TIMELINE_DRAG_PREFIX, timelineUses, timelineVisuals } from '../timelines';
 import { sourceKind } from '../surface-assets';
 import { formatBytes } from '../format';
 import { duplicateClip } from '../compound-clips';
@@ -64,8 +64,11 @@ export function ProjectMediaPool({ show, urls, edit, onPick, onOpenClip, onNewCl
     }),
     ...projectClips(show).map(c => {
       const uses = timelineUses(show, c.id);
+      // A clip shows its first picture, as a media item does; an empty clip keeps the clip icon.
+      const first = timelineVisuals(show, c.id).find(v => !v.timelineRefID);
       return { kind: 'clip' as const, id: c.id, key: `clip:${c.id}`, name: c.name, folder: c.folder, type: 'Clip', uses,
-        detail: ['Clip', `${c.board.widthPx}×${c.board.heightPx}`, uses ? `${uses} use${uses === 1 ? '' : 's'}` : 'unused'].join(' · '), thumb: <AetherIcon name="timeline-tracks" /> };
+        detail: ['Clip', `${c.board.widthPx}×${c.board.heightPx}`, uses ? `${uses} use${uses === 1 ? '' : 's'}` : 'unused'].join(' · '),
+        thumb: first ? <VisualThumbnail source={visualSource(show, first)} show={show} urls={urls} /> : <AetherIcon name="timeline-tracks" /> };
     }),
   ];
   const q = query.trim().toLowerCase();
