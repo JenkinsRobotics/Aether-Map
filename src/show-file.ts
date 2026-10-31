@@ -170,6 +170,8 @@ function readScene(raw: Record<string, unknown>): Scene {
     ...(raw.hidden === true ? { hidden: true } : {}),
     ...(raw.suppressed === true ? { suppressed: true } : {}),
     ...(isHotkey(raw.hotkey) ? { hotkey: raw.hotkey } : {}),
+    ...(isRecord(raw.bake) && typeof raw.bake.mediaId === "string" && typeof raw.bake.key === "string"
+      ? { bake: { mediaId: raw.bake.mediaId, key: raw.bake.key } } : {}),
     ...(isRecord(raw.artboard) ? { artboard: { widthPx: Math.max(1, Math.min(32768, Math.round(positive(raw.artboard.widthPx, DEFAULT_OUTPUT.width)))), heightPx: Math.max(1, Math.min(32768, Math.round(positive(raw.artboard.heightPx, DEFAULT_OUTPUT.height)))) } } : {}),
     durationS: positive(raw.durationS, DEFAULT_DURATION_S),
     ...(Array.isArray(raw.folders) ? { folders: readFolders(raw.folders) } : {}),

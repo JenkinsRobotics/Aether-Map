@@ -1,6 +1,7 @@
 import type { MapShow } from './document';
 import { visualSource } from './media-pool';
 import { lowPowerPlayer } from './render-health';
+import { freshBake } from './bake';
 import type { DeviceStatus } from './api';
 
 /** Check the exact player route before requesting an assignment. A heartbeat
@@ -22,7 +23,12 @@ export function deploymentReadiness(show: MapShow, deviceID: string, status?: De
   const visuals = (show.visuals ?? []).filter(v => v.enabled !== false && v.targets.some(t => t.sceneID === scene?.id));
   const sources = visuals.filter(v => !v.timelineRefID).map(v => visualSource(show, v));
   if (sources.some(s => s.mediaId && !show.media.some(m => m.id === s.mediaId))) blockers.push('A clip references missing media. Relink it before deployment.');
-  if (lowPowerPlayer(status) && sources.some(s => s.shader)) notes.push(`This player (${status?.model || 'its browser'}) cannot draw generators; they will be black. Use video, images, colours or gradients here.`);
+  const baked = scene ? freshBake(show, scene) : null;
+  if (scene && !scene.suppressed) notes.push(baked
+    ? 'Plays as a baked video: the player only plays the file. Live sources appear over it when Insert is pressed on the player.'
+    : scene.bake ? 'The scene changed since it was baked, so the player renders it live. Bake video again to play it as a video.'
+      : 'Not baked: the player renders this scene live. Bake video to play it as a pre-rendered video.');
+  if (!baked && lowPowerPlayer(status) && sources.some(s => s.shader)) notes.push(`This player (${status?.model || 'its browser'}) cannot draw generators; they will be black. Use video, images, colours or gradients here.`);
   if (sources.some(s => s.web)) notes.push('Web windows open in their own window on the player, as a plain rectangle over the surface. Sign in on the player once with a keyboard and mouse.');
   if (sources.some(s => s.cast)) notes.push('Cast surfaces stay black until you choose Cast into show for this player.');
   if (sources.some(s => s.webcam || (s.tracker && !s.tracker.recording))) notes.push('Live camera inputs need hardware and permission on the player. Use recorded media for unattended playback.');

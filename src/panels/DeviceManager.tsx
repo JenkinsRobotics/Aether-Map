@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import "./DeviceManager.css";
 import { useEffect, useRef, useState } from "react";
 import { AetherIcon, Button, Dialog, EmptyState, FieldRow, IconButton, SelectField, StatusDot, TextField } from "@aether/ui";
-import { devices, hosted, library, installerDownloadURL, androidReceiverAvailable, androidReceiverDownloadURL } from "../api";
+import { devices, hosted, library, installerDownloadURL, androidReceiverAvailable, androidReceiverDownloadURL, type MapDevice } from "../api";
 import { ago, useMapDevices } from "../use-map-devices";
 import type { MapShow } from '../document';
 import { mirrorDevice, type CastStatus, type CastDiagnostics } from '../live-cast';
@@ -40,8 +40,10 @@ function useAuthorityFingerprint(): string | null {
   return value;
 }
 
-export function DeviceManager({ documentID, installerURL, dirty, show, onRoute }: {
+export function DeviceManager({ documentID, installerURL, dirty, show, onRoute, onBake }: {
   show?: MapShow;
+  /** Renders this player's scenes into videos it plays instead of rendering them. */
+  onBake?: (deviceID: string, status: MapDevice['status'], progress: (text: string) => void) => Promise<void>;
   /** Adds an output for a player to the open show, so it can deploy and go live. */
   onRoute?: (deviceID: string, name: string) => void;
   documentID: string | null;
@@ -80,6 +82,12 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute }
   const [deployNotes, setDeployNotes] = useState<{ id: string; notes: string[] } | null>(null);
   const showName = (id: string) => shows.find(f => f.id === id)?.name.replace(/\.aethermap$/i, '') ?? 'a saved show';
   const [nameDraft, setNameDraft] = useState("");
+  const [baking, setBaking] = useState<{ id: string; text: string } | null>(null);
+  const bake = (device: MapDevice) => void act(async () => {
+    setBaking({ id: device.id, text: 'Choose this tab when the browser asks what to share.' });
+    try { await onBake!(device.id, device.status, text => setBaking({ id: device.id, text })); }
+    finally { setBaking(null); }
+  });
   const act = async (run: () => Promise<unknown>) => {
     try { await run(); await refresh(); setError(""); }
     catch (problem) { setError((problem as Error).message); }
@@ -148,6 +156,7 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute }
                   {standalone && show && (live?.deviceID === device.id
                     ? <Button onClick={stopLiveEdit}>End live</Button>
                     : <Button disabled={!documentID || !online(device) || !!readiness?.blockers.length} onClick={() => goLive(device.id, running)}>Go live</Button>)}
+                  {standalone && onBake && readiness?.output && <Button disabled={baking !== null || !!readiness.blockers.length} onClick={() => bake(device)}>Bake video</Button>}
                   {standalone && documentID && <Button disabled={dirty || running || !!readiness?.blockers.length}
                     onClick={() => void act(() => devices.assign(device.id, documentID))}>
                     {running ? "Assigned" : "Deploy this show"}
@@ -160,6 +169,7 @@ export function DeviceManager({ documentID, installerURL, dirty, show, onRoute }
                 {live?.deviceID === device.id && <p role="status" className="map-hint">{live.error
                   || (live.status === 'Mirroring' ? 'Live · your edits appear on this player as you make them, without saving. End live to return it to the saved show.'
                     : running ? `${live.status}…` : 'Deploying, then going live. The first time, the player downloads the renderer, which can take a minute.')}</p>}
+                {baking?.id === device.id && <p role="status" className="map-hint">{baking.text}</p>}
                 {deployNotes?.id === device.id && deployNotes.notes.map(message => <p className="map-hint" key={message}>{message}</p>)}
                 {device.status && <DeviceRemote device={{ ...device, status: device.status }}
                   send={(type, args = {}) => act(() => devices.command(device.id, type, args))} />}

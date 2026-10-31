@@ -67,8 +67,10 @@ export function normalizeMediaPool(show: MapShow): MapShow {
     }
   }
   // Imported files are pool entries even before their first timeline use.
+  // A scene's bake is the player's copy of that scene, not material to build with.
+  const baked = new Set(show.scenes.map(s => s.bake?.mediaId));
   for (const media of show.media) {
-    if (pool.some(a => a.source.mediaId === media.id)) continue;
+    if (baked.has(media.id) || pool.some(a => a.source.mediaId === media.id)) continue;
     pool.push({ id: `pool-media-${media.id}`, name: media.name, source: { mediaId: media.id, rect: [0, 0, media.width, media.height] } }); changed = true;
   }
   return changed ? { ...show, version: show.version >= 7 ? show.version : 6, pool, tracks, visuals } : show;

@@ -92,6 +92,9 @@ import { ProgramPanel } from "./panels/ProgramPanel";
 import { SceneProperties } from "./panels/SceneProperties";
 import { DeviceManager } from "./panels/DeviceManager";
 import { routeToPlayer } from './deploy-to-player';
+import { bakeKey, freshBake, withBake } from './bake';
+import { recordBake } from './bake-capture';
+import { lowPowerPlayer } from './render-health';
 import { publishLiveShow } from './live/live-edit';
 import { ProjectMediaPool } from "./panels/ProjectMediaPool";
 import type { PoolRef } from "./media-bins";
@@ -1841,7 +1844,25 @@ export default function App() {
         actions={<Button onClick={() => setManagingDevices(false)}>Done</Button>}>
         {/* With the show, so players can be deployed and mirrored from here. */}
         <DeviceManager show={show} documentID={file?.id ?? null} installerURL={installerURL()} dirty={dirty}
-          onRoute={(id, name) => edit(current => routeToPlayer(current, id, name))} />
+          onRoute={(id, name) => edit(current => routeToPlayer(current, id, name))}
+          onBake={async (deviceID, status, progress) => {
+            // The player's own scene and every scene a hotkey can take it to.
+            const output = show.outputs.find(o => o.kind === 'edge' && o.deviceId === deviceID);
+            const scenes = show.scenes.filter(s => (s.id === output?.sceneId || s.hotkey) && !s.suppressed && !freshBake(show, s));
+            if (!scenes.length) { progress('Already baked.'); return; }
+            const box = lowPowerPlayer(status) ? { width: 1280, height: 720 } : { width: 1920, height: 1080 };
+            // ponytail: one share prompt per scene; reuse one capture if multi-scene shows make that tedious.
+            for (const [index, scene] of scenes.entries()) {
+              const key = bakeKey(show, scene), label = scenes.length > 1 ? `${scene.name} (${index + 1} of ${scenes.length})` : scene.name;
+              const baked = await recordBake(show, scene.id, box, (done, total) => progress(`Baking ${label} · ${Math.round(done / total * 100)}%`));
+              const id = nextId('m');
+              const media: MediaRef = { id, file: `${id}.mp4`, name: `Baked ${scene.name}.mp4`, kind: 'video', bytes: baked.blob.size,
+                duration: baked.durationS, width: baked.width, height: baked.height };
+              progress(`Uploading ${label}…`);
+              await uploadMedia(new File([baked.blob], media.file, { type: 'video/mp4' }), media.file);
+              edit(current => withBake(current, scene.id, media, key));
+            }
+          }} />
       </Dialog></div>, document.body)}
       <OutputDialog
         open={choosingOutput}

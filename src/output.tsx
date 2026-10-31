@@ -10,6 +10,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { outputForHotkey, sceneForHotkey } from "./scene-hotkeys";
 import { liveShowMessage } from "./live/live-edit";
 import { startRenderHealth } from "./render-health";
+import { bakedSurface, freshBake, liveOnly } from "./bake";
+import { MAIN_TIMELINE } from "./timelines";
 import { sourcePictureStyle, alphaProjectionStyle, placementProjectionStyle } from "./source-picture";
 import { clipStyle } from "./mask/clip";
 import { OutlineEdge, outlineEdged } from "./features/SurfaceGrid";
@@ -30,6 +32,7 @@ import {
   sceneLayers,
   showForOutput,
   type MapShow,
+  type Scene,
   type Surface,
   type SurfaceAppearance,
 } from "./document";
@@ -63,7 +66,9 @@ export function OutputView() {
   // and every migrated file have.
   const outputID = new URLSearchParams(location.search).get("outputID");
   useLiveOutput(session, "output");
-  const clean = new URLSearchParams(location.search).has("wireless") || !session;
+  // Rendering a scene into a video: the picture alone, live sources left out.
+  const baking = new URLSearchParams(location.search).has("bake");
+  const clean = new URLSearchParams(location.search).has("wireless") || !session || baking;
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [show, setShow] = useState<MapShow>(emptyShow);
   const [previewMode, setPreviewMode] = useState<"mapping" | "visualization">("visualization");
@@ -109,10 +114,13 @@ export function OutputView() {
   // is asking" — one window's scene is simply the active scene, from its view.
   // A function key pressed on the player takes this output to that scene.
   const [hotScene, setHotScene] = useState<string | null>(null);
+  // Insert shows the live sources (web windows, cast, cameras) over a baked scene.
+  const [overlay, setOverlay] = useState(false);
   const hotShow = useRef(show); hotShow.current = show;
   useEffect(() => {
     const pressed = (event: MessageEvent) => {
       if (event.origin !== location.origin || typeof event.data?.aetherHotkey !== "string") return;
+      if (event.data.aetherHotkey === "Insert") { setOverlay(on => !on); return; }
       const scene = sceneForHotkey(hotShow.current, event.data.aetherHotkey);
       if (scene) setHotScene(scene);
     };
@@ -286,6 +294,17 @@ export function OutputView() {
   // transport — a monitor window and a wireless one had no business differing.
   const crop = outputRegion(bound, output, { width, height });
   const transform = cropTransform(crop, device);
+  // The bake recorder waits for this frame's media before it captures it.
+  useEffect(() => { if (baking) hostRef.current?.setAttribute("data-frame", String(timeS)); });
+  const pictures = (scene: Scene) => {
+    if (mapping) return scene.surfaces.filter(s => !s.sceneCanvas);
+    const visuals = sceneVisuals(resolved, scene, frameS, Boolean(session) && !baking, undefined, motionInputs);
+    if (baking) return visuals.filter(s => !liveOnly(s.source));
+    // ponytail: bakes play only for the scene's own content, not a show-timeline clip of another timeline.
+    const baked = source === "deployed" && (!showClip || showClip.clip.sceneID === MAIN_TIMELINE) ? freshBake(resolved, scene) : null;
+    if (!baked) return visuals;
+    return [bakedSurface(baked, sceneSize(resolved, scene), frameS, show.playback.mode !== "once"), ...(overlay ? visuals.filter(s => liveOnly(s.source)) : [])];
+  };
 
   return (
     <TimelineAudioProvider><ModulationContext.Provider value={{ lfos: show.lfos ?? DEFAULT_LFOS, timeS }}>
@@ -298,7 +317,7 @@ export function OutputView() {
         {/* One layer normally; two while a crossfade is riding between scenes. */}
         {!idle && !dark && !show.output.testPattern && sceneLayers(resolved).map((layer) => (
           <div key={layer.scene.id} className="map-mix-layer" style={{ opacity: layer.opacity }}>
-            {(mapping ? layer.scene.surfaces.filter(s => !s.sceneCanvas) : sceneVisuals(resolved, layer.scene, frameS, Boolean(session), undefined, motionInputs)).map((surface) => (
+            {pictures(layer.scene).map((surface) => (
           <OutputSurface
             key={surface.id}
             surface={surface}
@@ -311,7 +330,7 @@ export function OutputView() {
             // Only while an editor is driving this window: that is the align
             // step. A deployed show must never paint a pattern onto a building
             // mid-performance.
-            placeholder={session ? outputMappingLook(bound, output) : undefined}
+            placeholder={session && !baking ? outputMappingLook(bound, output) : undefined}
           />
             ))}
           </div>

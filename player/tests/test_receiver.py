@@ -355,6 +355,10 @@ def test_function_key_presses_are_read_from_raw_keyboard_events():
     assert player.hotkeys_in(data) == ["F1", "F12"]
 
 
+def test_insert_reaches_the_show_for_its_live_overlay():
+    assert player.hotkeys_in(_key(110, 1) + _key(110, 0)) == ["Insert"]
+
+
 def test_a_pressed_hotkey_reaches_a_waiting_kiosk_at_once_and_is_not_replayed():
     hub = player.Hotkeys()
     assert hub.wait(-1, 0) == {"id": 0, "key": None}

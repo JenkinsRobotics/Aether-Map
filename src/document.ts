@@ -261,6 +261,8 @@ export interface Scene {
   name: string;
   /** A function key on the player's keyboard that switches its output here. */
   hotkey?: import("./scene-hotkeys").Hotkey;
+  /** A pre-rendered video of this scene, which players play instead of rendering it. */
+  bake?: import("./bake").SceneBake;
   artboard?: { widthPx: number; heightPx: number };
   /**
    * Off the editor canvas, and nothing more. A hidden scene still plays, still

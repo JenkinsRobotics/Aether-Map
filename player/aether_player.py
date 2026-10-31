@@ -501,7 +501,7 @@ def web_window(config: dict, wanted) -> None:
 # whichever window has focus, a web window included.
 KEY_EVENT = struct.Struct("llHHi")  # struct input_event: timeval, type, code, value
 # Esc is the operator's way out: it stops the show for the home screen, and back.
-KEY_NAMES = {**{59 + i: f"F{i + 1}" for i in range(10)}, 87: "F11", 88: "F12", 1: "Escape"}
+KEY_NAMES = {**{59 + i: f"F{i + 1}" for i in range(10)}, 87: "F11", 88: "F12", 1: "Escape", 110: "Insert"}
 
 
 def hotkeys_in(data: bytes) -> list[str]:
@@ -865,7 +865,7 @@ else if(!home)document.getElementById('saved-show')?.contentWindow?.postMessage(
 if(h.key)pressed(h.key);after=h.id;}
 catch{await new Promise(r=>setTimeout(r,2000));}}})(-1);
 // Without keyboard-device access (an older install), the focused page still hears keys.
-const browserKey=e=>{if(e.repeat||!(e.key==='Escape'||/^F([1-9]|1[0-2])$/.test(e.key)))return;e.preventDefault();pressed(e.key);};
+const browserKey=e=>{if(e.repeat||!(e.key==='Escape'||e.key==='Insert'||/^F([1-9]|1[0-2])$/.test(e.key)))return;e.preventDefault();pressed(e.key);};
 document.addEventListener('keydown',browserKey,true);
 // The show reports whether it is drawing; the player passes that to Studio.
 window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||!e.data.aetherHealth)return;

@@ -10689,8 +10689,9 @@ function normalizeMediaPool(show) {
 		});
 		changed = true;
 	}
+	const baked = new Set(show.scenes.map((s) => s.bake?.mediaId));
 	for (const media of show.media) {
-		if (pool.some((a) => a.source.mediaId === media.id)) continue;
+		if (baked.has(media.id) || pool.some((a) => a.source.mediaId === media.id)) continue;
 		pool.push({
 			id: `pool-media-${media.id}`,
 			name: media.name,
@@ -17533,6 +17534,10 @@ function readScene(raw) {
 		...raw.hidden === true ? { hidden: true } : {},
 		...raw.suppressed === true ? { suppressed: true } : {},
 		...isHotkey(raw.hotkey) ? { hotkey: raw.hotkey } : {},
+		...isRecord(raw.bake) && typeof raw.bake.mediaId === "string" && typeof raw.bake.key === "string" ? { bake: {
+			mediaId: raw.bake.mediaId,
+			key: raw.bake.key
+		} } : {},
 		...isRecord(raw.artboard) ? { artboard: {
 			widthPx: Math.max(1, Math.min(32768, Math.round(positive(raw.artboard.widthPx, DEFAULT_OUTPUT.width)))),
 			heightPx: Math.max(1, Math.min(32768, Math.round(positive(raw.artboard.heightPx, DEFAULT_OUTPUT.height))))
