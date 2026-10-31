@@ -1,0 +1,39 @@
+/* The player menu: one look for every output and device. Sized from the
+   smaller screen side (vmin), so a 4:3 or small projector keeps every label in
+   its tile. The Pi's native menu (player/aether_player.py) draws the same. */
+.player-menu { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; gap: 2.2vmin; padding: 5vmin 6vmin;
+  box-sizing: border-box; background: #000; color: #fff; font-family: system-ui, sans-serif; font-weight: 700; }
+.player-menu-top { display: flex; align-items: baseline; gap: 3vmin; font-size: 2.2vmin; }
+.player-menu-brand { font-size: 4vmin; margin-right: 1vmin; }
+.player-menu-name { color: #8ab4ff; }
+.player-menu-link { color: #ffd28a; }
+.player-menu-link.is-ok { color: #7ee2a8; }
+.player-menu-detail { margin-left: auto; color: #aab4c3; }
+.player-menu-progress { display: grid; gap: 1vmin; font-size: 2vmin; color: #c9d2e0; }
+.player-menu-progress strong { font-size: 2.6vmin; color: #fff; }
+.player-menu-bar { height: 1.7vmin; border-radius: 1vmin; background: #2a3142; overflow: hidden; max-width: 72%; }
+.player-menu-bar > div { height: 100%; background: #1f6feb; transition: width .5s; }
+.player-menu-show { margin: 0; font-size: 2.2vmin; color: #d6deea; }
+.player-menu-tiles { flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; gap: 2vmin; }
+.player-menu-tiles button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1vmin;
+  border: 0; border-radius: 1.4vmin; background: #1b2130; color: #fff; font: 700 2.4vmin system-ui, sans-serif; cursor: pointer;
+  outline: .45vmin solid transparent; outline-offset: .3vmin; }
+.player-menu-tiles button span { font-size: 3.2vmin; line-height: 1; }
+.player-menu-tiles button:focus, .player-menu-tiles button:hover { background: #1f6feb; outline-color: #fff; }
+.player-menu-keys { margin: 0; font-size: 1.6vmin; color: #aab4c3; }
+.player-menu-scrim { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .6); }
+.player-menu-card { width: min(56vw, 900px); box-sizing: border-box; padding: 4vmin; border-radius: 2vmin; background: #fff; color: #111; text-align: center; }
+.player-menu-card > strong { display: block; font-size: 4vmin; margin: 1vmin 0; }
+.player-menu-card p { margin: 0 0 1vmin; font: 500 2.2vmin system-ui, sans-serif; color: #444; }
+.player-menu-icon { display: grid; place-items: center; width: 9vmin; height: 9vmin; margin: 0 auto; border-radius: 50%;
+  border: .6vmin solid #1f6feb; color: #1f6feb; font-size: 5vmin; }
+.player-menu-card.is-warn .player-menu-icon, .player-menu-card.is-bad .player-menu-icon { border-color: #d1242f; color: #d1242f; }
+.player-menu-choices { display: flex; gap: 2vmin; margin-top: 3vmin; }
+.player-menu-choices button { flex: 1; padding: 2vmin; border: 0; border-radius: 1.4vmin; background: #1f6feb; color: #fff;
+  font: 700 2.6vmin system-ui, sans-serif; cursor: pointer; outline: .4vmin solid transparent; outline-offset: .3vmin; }
+.player-menu-choices button:focus { outline-color: #111; }
+.player-menu-choices .is-yes { background: #d1242f; }
+.player-menu-choices .is-no { background: #e8ebf0; color: #111; }
+.player-menu-identify { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; gap: 2vmin; text-align: center;
+  background: #1f6feb; color: #fff; font: 800 12vmin system-ui, sans-serif; border: 3vmin solid #fff; box-sizing: border-box; }
+.player-menu-identify small { font-size: 4vmin; font-weight: 700; }

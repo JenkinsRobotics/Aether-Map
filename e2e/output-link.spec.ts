@@ -71,7 +71,9 @@ test("an output that loses its editor stops playing and says so", async ({
   await expect(output.locator(".map-output")).toHaveAttribute("data-link", "lost", {
     timeout: 20_000,
   });
-  await expect(output.getByText(/holding its last frame/)).toBeVisible();
+  // The output's menu comes up and says why it stopped.
+  await expect(output.getByText(/Holding its last frame/)).toBeVisible();
+  await expect(output.getByText(/Editor not linked/)).toBeVisible();
 });
 
 test("two editors on one saved show target the same output window", async ({

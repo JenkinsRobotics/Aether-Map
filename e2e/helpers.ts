@@ -138,7 +138,7 @@ export async function openPanel(page: Page, label: string) {
     return page.getByRole('button', {name:'Features and parts',exact:true});
   }
   // Tests can name the Map content; the suite rail has standardized titles.
-  label = ({ Layers: "Features and parts", Outputs: "Features and parts", "Aether Agent": "AI advisor" } as Record<string,string>)[label] ?? label;
+  label = ({ Layers: "Features and parts", Outputs: "Features and parts", "Aether Agent": "AI advisor", Output: "Output device" } as Record<string,string>)[label] ?? label;
   const button = page.locator(`:is(.aui-rail-button,.aui-tabbed-sidebar-tab)[aria-label="${label}"]`);
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   return button;

@@ -12,6 +12,7 @@ import { liveShowMessage } from "./live/live-edit";
 import { startRenderHealth } from "./render-health";
 import { bakedSurface, freshBake, liveOnly } from "./bake";
 import { MAIN_TIMELINE } from "./timelines";
+import { PlayerMenu, type MenuTile } from "./player-menu/PlayerMenu";
 import { sourcePictureStyle, alphaProjectionStyle, placementProjectionStyle } from "./source-picture";
 import { clipStyle } from "./mask/clip";
 import { OutlineEdge, outlineEdged } from "./features/SurfaceGrid";
@@ -116,6 +117,11 @@ export function OutputView() {
   const [hotScene, setHotScene] = useState<string | null>(null);
   // Insert shows the live sources (web windows, cast, cameras) over a baked scene.
   const [overlay, setOverlay] = useState(false);
+  // An output window's own player menu: Esc opens it, Play returns to the show.
+  // Blackout and the test pattern here are this window's own, not the show's.
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [localBlackout, setLocalBlackout] = useState(false), [localTest, setLocalTest] = useState(false);
+  const [identifying, setIdentifying] = useState(false);
   const hotShow = useRef(show); hotShow.current = show;
   useEffect(() => {
     const pressed = (event: MessageEvent) => {
@@ -272,6 +278,42 @@ export function OutputView() {
     document.title = "Aether Map — Output";
   }, []);
 
+  // Only an output window an editor opened has the menu: not a deployed player
+  // (its kiosk has its own), not a bake, not a wireless receiver tab.
+  const windowMenu = Boolean(session) && !clean;
+  const fullscreen = () => { void hostRef.current?.requestFullscreen?.().catch(() => {}); };
+  const menuTiles: MenuTile[] = [
+    { id: "play", icon: "▶", label: "Play" },
+    { id: "blackout", icon: localBlackout ? "☀" : "■", label: localBlackout ? "Light up" : "Blackout" },
+    { id: "test", icon: "▦", label: localTest ? "Hide test pattern" : "Test pattern" },
+    { id: "identify", icon: "◎", label: "Identify" },
+    { id: "fullscreen", icon: "⛶", label: document.fullscreenElement ? "Exit full screen" : "Full screen" },
+    { id: "info", icon: "ⓘ", label: "Output info" },
+    { id: "reload", icon: "↻", label: "Reload" },
+    { id: "close", icon: "✕", label: "Close output", confirm: { title: "Close this output?", detail: "Open it again from Aether Map" } },
+  ];
+  const menuAction = (id: string) => {
+    if (id === "play") { setMenuOpen(false); fullscreen(); }
+    else if (id === "blackout") setLocalBlackout(on => !on);
+    else if (id === "test") setLocalTest(on => !on);
+    else if (id === "identify") { setIdentifying(true); setTimeout(() => setIdentifying(false), 5000); }
+    else if (id === "fullscreen") { if (document.fullscreenElement) void document.exitFullscreen(); else fullscreen(); }
+    else if (id === "reload") location.reload();
+    else if (id === "close") window.close();
+  };
+  useEffect(() => {
+    if (!windowMenu) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuOpen(open => !open); };
+    // A browser leaves full screen on Esc before the page hears it: leaving full screen opens the menu.
+    const left = () => { if (!document.fullscreenElement) setMenuOpen(true); };
+    addEventListener("keydown", key);
+    document.addEventListener("fullscreenchange", left);
+    return () => { removeEventListener("keydown", key); document.removeEventListener("fullscreenchange", left); };
+  }, [windowMenu]);
+
+  // Losing the editor brings the menu up, so the window says why it stopped.
+  useEffect(() => { if (windowMenu && source === "live" && !linked) setMenuOpen(true); }, [windowMenu, source, linked]);
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void hostRef.current?.requestFullscreen();
@@ -294,7 +336,7 @@ export function OutputView() {
   // Between clips the show is dark on this canvas.
   const idle = !hotScene && source === 'deployed' && !!output?.sceneId && !!showLength && !showClip;
   // Cue-driven blackout and pause on a player running the show itself.
-  const dark = show.output.blackout || (source === 'deployed' && showRun.blackout), held = source === 'deployed' && showRun.paused;
+  const dark = show.output.blackout || localBlackout || (source === 'deployed' && showRun.blackout), held = source === 'deployed' && showRun.paused;
   // sceneCrop already shows an unconfigured output the whole scene, for every
   // transport — a monitor window and a wireless one had no business differing.
   const crop = outputRegion(bound, output, { width, height });
@@ -341,26 +383,19 @@ export function OutputView() {
           </div>
         ))}
       </div>
-      {source === "waiting" && !clean && (
-        <div className="map-output-hint">
-          <strong>Aether Map output</strong>
-          <p>
-            Drag this window onto the projector, then double-click to go fullscreen.
-            Waiting for the editor…
-          </p>
-        </div>
-      )}
-      {source === "live" && !linked && !clean && (
-        <div className="map-output-hint map-output-unlinked" role="status">
-          <strong>Not linked to an editor</strong>
-          <p>
-            This output stopped hearing from the editor that opened it, so it is
-            holding its last frame rather than playing on. Open the output again
-            from the editor to take this window over.
-          </p>
-        </div>
-      )}
-      {!dark && show.output.testPattern && <TestPattern style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+      {!dark && (show.output.testPattern || localTest) && <TestPattern style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />}
+      {windowMenu && menuOpen && <PlayerMenu name={output?.name ?? "Output"}
+        link={source === "live" ? (linked ? "Editor linked" : "Editor not linked") : "Waiting for the editor"} linked={source === "live" && linked}
+        detail={`${Math.round(device.width * devicePixelRatio)} × ${Math.round(device.height * devicePixelRatio)}`}
+        show={source !== "live" ? "Open this output from Aether Map to show its scene here"
+          : !linked ? "Holding its last frame · open the output again from Aether Map"
+          : `${bound.scenes.find(s => s.id === bound.activeSceneId)?.name ?? "No scene"} · ${localBlackout ? "blacked out" : transport.playing ? "playing" : "paused"}`}
+        tiles={menuTiles} onAction={menuAction}
+        info={[`Output: ${output?.name ?? "Output"}`, `Scene: ${bound.scenes.find(s => s.id === bound.activeSceneId)?.name ?? "none"}`,
+          `Display: ${Math.round(device.width * devicePixelRatio)} × ${Math.round(device.height * devicePixelRatio)} px`,
+          `Window: ${windowKind}${document.fullscreenElement ? " · full screen" : ""}`,
+          source === "live" ? (linked ? "Linked to its editor" : "Not hearing from its editor: open the output again from Aether Map") : "Waiting for the editor"]} />}
+      {identifying && <div className="player-menu-identify" role="status">{output?.name ?? "Output"}<small>{Math.round(device.width * devicePixelRatio)} × {Math.round(device.height * devicePixelRatio)}</small></div>}
 
     </div>
     </ModulationContext.Provider></TimelineAudioProvider>
