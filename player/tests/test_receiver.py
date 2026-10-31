@@ -317,6 +317,31 @@ def test_only_the_kiosk_on_this_pi_can_open_a_web_window(kiosk, monkeypatch):
     assert invalid.value.code == 400
 
 
+def test_the_menu_runs_device_actions_only_for_the_kiosk_on_this_pi(kiosk, monkeypatch):
+    url, _config, _requests = kiosk
+    post = lambda body, **headers: urlopen(Request(url + "/menu-action", data=json.dumps(body).encode(), method="POST",
+                                                   headers={"Content-Type": "application/json", **headers}))
+    player.WAKE.clear()
+    assert json.load(post({"action": "sync"})) == {"ok": True, "detail": "syncing now"}
+    assert player.WAKE.is_set()
+    for bad, code in (({"action": "set_server"}, 400), ({"action": "sync"}, 403)):
+        with pytest.raises(HTTPError) as refused:
+            post(bad, **({"Origin": "https://evil.test"} if code == 403 else {}))
+        assert refused.value.code == code
+
+
+def test_menu_status_says_whether_studio_answered_recently(monkeypatch):
+    config = {"server_url": "https://aetherstudio.local:8780", "show_name": "Halloween projection", "revision": 3}
+    monkeypatch.setattr(player, "local_address", lambda _config: "192.168.1.40")
+    monkeypatch.setattr(player, "CONTACT", {"at": 0.0})
+    status = player.menu_status(config)
+    assert status["server"] == "aetherstudio.local" and status["online"] is False and status["contact_age_s"] is None
+    player.CONTACT["at"] = player.time.time() - 5
+    assert player.menu_status(config)["online"] is True
+    player.CONTACT["at"] = player.time.time() - 600
+    assert player.menu_status(config)["online"] is False and player.menu_status(config)["show"] == "Halloween projection"
+
+
 def test_the_home_screen_exits_to_the_desktop_only_for_the_kiosk_on_this_pi(kiosk, monkeypatch):
     url, _config, _requests = kiosk
     calls = _web_calls(monkeypatch)
@@ -471,7 +496,9 @@ const context = {
   fetch: async (url, options) => {
     if (url.startsWith('/hotkey')) return {json: () => nextKey()};
     if (options && options.method === 'POST') { posts.push([url, JSON.parse(options.body)]); return {json: async () => ({})}; }
-    return {json: async () => ({ready: true, claimed: true, setup: {step: 'done'}, name: 'Porch', generation: 'g1'})};
+    return {json: async () => ({ready: true, claimed: true, setup: {step: 'done'}, name: 'Porch', generation: 'g1',
+      menu: {server: 'aetherstudio.local', online: true, contact_age_s: 4, show: 'Halloween projection', revision: 3,
+        address: '192.168.1.40', temperature_c: 48.3, player_version: 'abc123', render: {fps: 24, webgl: false, error: ''}}})};
   },
   setTimeout: (fn, ms) => { if (ms === 2000) polls.push(fn); else setTimeout(fn, 0); }, encodeURIComponent,
   location: {origin: 'http://127.0.0.1:8777', port: '8777'}, devicePixelRatio: 1,
@@ -486,7 +513,7 @@ const poll = async () => { const fn = polls.shift(); fn(); await tick(); };
   vm.runInNewContext(script, context); await tick();
   const before = !!els['saved-show'];
   keys.shift()({id: 1, key: 'Escape'}); await tick(); await poll();
-  const stopped = {frame: !!els['saved-show'], status: els.status.textContent, name: els.detail.textContent, web: posts.at(-1), menu: !els.menu.hidden};
+  const stopped = {frame: !!els['saved-show'], status: els.status.textContent, name: els.detail.textContent, web: posts.at(-1), menu: !els.menu.hidden, lines: els['menu-status'].textContent.split('\n')};
   await new Promise(r => setTimeout(r, 450));
   keys.shift()({id: 2, key: 'Escape'}); await tick(); await poll();
   const resumed = !!els['saved-show'] && els.menu.hidden;
@@ -508,8 +535,10 @@ def test_escape_on_the_player_keyboard_stops_the_show_for_the_home_screen_and_ba
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == {
         "before": True,
-        "stopped": {"frame": False, "status": "Show stopped. Press Esc to start it again.", "name": "Porch",
-                    "web": ["/web-window", {"window": None}], "menu": True},
+        "stopped": {"frame": False, "status": "Show paused. Press Esc (top-left key) to play it.", "name": "Porch",
+                    "web": ["/web-window", {"window": None}], "menu": True,
+                    "lines": ["\u25cf Connected to aetherstudio.local", "Show: Halloween projection \u00b7 revision 3",
+                              "Display: 24 fps \u00b7 no WebGL", "Address 192.168.1.40 \u00b7 48.3 \u00b0C \u00b7 player abc123"]},
         "resumed": True, "deduped": True, "pageStops": True}
 
 

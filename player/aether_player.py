@@ -262,6 +262,7 @@ def pull_show(config: dict) -> None:
         published = True
         config["document"] = show.get("id")
         config["revision"] = show.get("revision")
+        config["show_name"] = str(show.get("name") or "")
         save_config(config)
         log(f"deployed {show.get('name')}")
         # Keep the previous generation for already-open HTTP requests. Only
@@ -681,10 +682,36 @@ def render_health():
     return {**RENDER["report"], "age_s": int(time.monotonic() - RENDER["at"])}
 
 
+# When Studio last answered a check-in: the menu's "connected" is this, not a guess.
+CONTACT = {"at": 0.0}
+ONLINE_SECONDS = 60
+
+
+def menu_status(config: dict) -> dict:
+    """What the on-screen menu tells someone standing at the projector."""
+    contact = CONTACT["at"]
+    try:
+        temperature = round(int(_text("/sys/class/thermal/thermal_zone0/temp")) / 1000, 1)
+    except ValueError:
+        temperature = None
+    return {
+        "server": urlsplit(str(config.get("server_url") or "")).hostname or "",
+        "online": bool(contact) and time.time() - contact < ONLINE_SECONDS,
+        "contact_age_s": int(time.time() - contact) if contact else None,
+        "show": config.get("show_name") or "", "revision": config.get("revision"),
+        "address": local_address(config), "temperature_c": temperature,
+        "player_version": player_version(), "render": render_health(),
+    }
+
+
+# The menu's buttons are the remote commands, run here instead of from Studio.
+MENU_ACTIONS = ("sync", "update", "reload", "reboot")
+
+
 def player_flags(config: dict) -> dict:
     """What remote commands ask of the screen, read by the start page."""
     return {"identify": time.time() < config.get("_identify_until", 0),
-            "reload": config.get("_reload", 0), "name": config.get("name", "")}
+            "reload": config.get("_reload", 0), "name": config.get("name", ""), "menu": menu_status(config)}
 
 
 def reachable(url: str) -> bool:
@@ -806,6 +833,7 @@ def _post_status(config: dict) -> bytes | None:
     body = json.dumps({"status": device_status(config), "results": results}).encode()
     raw = request(config, "/api/map/device/status", data=body, timeout=10, quiet=True)
     if raw is not None:
+        CONTACT["at"] = time.time()
         config["_results"] = [result for result in config.get("_results", []) if result not in results]
     return raw
 
@@ -869,20 +897,39 @@ def output_for_device(show_dir: Path, device_id: str) -> str:
 # code is exposed here; the device token remains inside the daemon.
 PLAYER_START_PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Aether Map — Player</title><style>
-html,body{margin:0;background:#000;color:#fff;font:24px system-ui;height:100%}
+html,body{margin:0;background:#000;color:#fff;font:600 30px system-ui;height:100%}
 body{display:grid;place-content:center;text-align:center;padding:3vh 5vw;box-sizing:border-box}
 #pairing-qr{width:min(36vh,320px);height:min(36vh,320px);margin:0 auto;background:white}
 #pairing-guidance{max-width:80vw;font-size:20px;overflow-wrap:anywhere}
 strong{font-size:64px;letter-spacing:4px}
 .detail{font:32px ui-monospace,monospace;color:#8ad;margin-top:8px}
-#menu button{font:28px system-ui;padding:16px 32px;margin:8px;border-radius:12px;border:0;background:#1f6feb;color:#fff;cursor:pointer}
-#menu button+button{background:#333}.keys{font-size:18px;color:#aaa}
+/* A TV menu: sized to the screen, big tiles, arrows and Enter, readable on a keystoned wall. */
+body[data-home="1"]>h1,body[data-home="1"]>#code,body[data-home="1"]>#status,body[data-home="1"]>#detail,body[data-home="1"]>#hint{display:none}
+#menu{position:fixed;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:center;gap:3vh;padding:5vh 7vw;box-sizing:border-box;
+  background:radial-gradient(120% 90% at 15% 0%,#14213d 0%,#000 65%);text-align:left}
+#menu[hidden]{display:none}
+#menu-head{display:flex;align-items:baseline;gap:2vw;font:800 6.5vh system-ui;letter-spacing:-.02em}
+#menu-head small{font:600 3.2vh system-ui;color:#8ab4ff}
+#menu-status{white-space:pre-line;font:600 2.8vh/1.55 system-ui;color:#d6deea;margin:0}
+#menu-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:3vh 2.4vw}
+#menu-tiles button{height:21vh;border:0;border-radius:2.6vh;background:#1b2130;color:#fff;font:700 3.8vh system-ui;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4vh;transition:transform .12s,background .12s,box-shadow .12s}
+#menu-tiles button span{font-size:7vh;line-height:1}
+#menu-tiles button:focus,#menu-tiles button:hover{outline:none;background:#1f6feb;transform:scale(1.05);box-shadow:0 0 0 .7vh #fff}
+#menu-result{min-height:3vh}.keys{font:600 2.6vh system-ui;color:#aab4c3;margin:0}
 #hint{position:fixed;right:24px;bottom:16px;z-index:5;margin:0;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.6);font-size:18px}
 </style></head><body><h1>Aether Map</h1><strong id="code"></strong>
 <p id="status">Starting…</p><p id="detail" class="detail"></p>
 <img id="pairing-qr" hidden alt="Scan to pair this player"/><p id="pairing-guidance" hidden></p>
-<div id="menu" hidden><p><button onclick="pressed('Escape')">Play show</button> <button onclick="exitKiosk()">Exit to desktop</button></p>
-<p class="keys">Esc menu · Insert live windows · F1–F12 scenes · the Aether Map icon on the desktop returns here</p></div>
+<div id="menu" hidden><div id="menu-head">Aether Map <small id="menu-name"></small></div><p id="menu-status"></p>
+<div id="menu-tiles"><button id="menu-play" onclick="pressed('Escape')"><span>▶</span>Play show</button>
+<button onclick="menuAction('reload')"><span>↻</span>Restart show</button>
+<button onclick="menuAction('sync')"><span>⬇</span>Get latest show</button>
+<button onclick="menuAction('update')"><span>⬆</span>Update player</button>
+<button onclick="menuAction('reboot')"><span>⏻</span>Restart device</button>
+<button onclick="exitKiosk()"><span>↖</span>Exit to desktop</button></div>
+<p id="menu-result" class="keys"></p>
+<p class="keys">Arrows choose · Enter selects · Esc plays the show · The Aether Map icon on the desktop brings this back</p></div>
 <p id="hint" hidden>Esc · menu</p><script>
 // This screen has no keyboard. While setup is unfinished it says what to join
 // and where to go; the operator answers on a phone.
@@ -891,20 +938,37 @@ server:['Continue setup on your phone','Open the address below to point this pro
 name:['Continue setup on your phone','Open the address below to name this projector.'],
 permissions:['Continue setup on your phone','Open the address below to finish setup.']};
 let reloadMark,webWindow='null',home=false;
+const $=id=>document.getElementById(id);
+function menuAction(action){const out=$('menu-result');if(out)out.textContent='Working…';
+fetch('/menu-action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})})
+.then(r=>r.json()).then(r=>{if(out)out.textContent=r.detail||'';}).catch(()=>{if(out)out.textContent='The player did not answer.';});}
+const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';
+// Someone at the projector needs to know at a glance whether this device is healthy.
+function describe(m){if(!m)return'';return[
+(m.online?'● Connected to ':'○ Not connected to ')+(m.server||'Aether Studio')+(m.online||m.contact_age_s==null?'':' · last contact '+ago(m.contact_age_s))+(m.online?'':' · playing its saved copy'),
+'Show: '+(m.show||'none deployed')+(m.revision?' · revision '+m.revision:''),
+'Display: '+(m.render?m.render.fps+' fps'+(m.render.webgl?'':' · no WebGL')+(m.render.error?' · '+m.render.error:''):'no report yet'),
+'Address '+(m.address||'unknown')+(m.temperature_c!=null?' · '+m.temperature_c+' °C':'')+' · player '+m.player_version].join('\\n');}
 function exitKiosk(){fetch('/kiosk-exit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
 // The show reports its web window; the player opens it over that rectangle.
 // Hotkeys arrive the moment they are pressed; the show picks the scene.
 // A key can arrive twice, from the keyboard device and from this page; act once.
 let lastKey={key:'',at:0};
 function pressed(key){const now=Date.now();if(key===lastKey.key&&now-lastKey.at<400)return;lastKey={key,at:now};
-if(key==='Escape'){home=!home;if(home){webWindow=JSON.stringify({window:null});
+if(key==='Escape'){home=!home;document.body.dataset.home=home?'1':'';
+// Open at once, over the show, with Play show chosen so Enter or Esc resumes it.
+if($('menu'))$('menu').hidden=!home;if(home){$('menu-play')?.focus?.();webWindow=JSON.stringify({window:null});
 fetch('/web-window',{method:'POST',headers:{'Content-Type':'application/json'},body:webWindow}).catch(()=>{});}}
 else if(!home)document.getElementById('saved-show')?.contentWindow?.postMessage({aetherHotkey:key},location.origin);}
 (async function hotkeys(after){for(;;){try{const h=await(await fetch('/hotkey?after='+after,{cache:'no-store'})).json();if(typeof h.id!=='number')throw 0;
 if(h.key)pressed(h.key);after=h.id;}
 catch{await new Promise(r=>setTimeout(r,2000));}}})(-1);
 // Without keyboard-device access (an older install), the focused page still hears keys.
-const browserKey=e=>{if(e.repeat||!(e.key==='Escape'||e.key==='Insert'||/^F([1-9]|1[0-2])$/.test(e.key)))return;e.preventDefault();pressed(e.key);};
+// Arrows move between the menu's tiles, three to a row, as on a TV remote.
+const MOVE={ArrowLeft:-1,ArrowRight:1,ArrowUp:-3,ArrowDown:3};
+const browserKey=e=>{if(home&&e.key in MOVE){const tiles=[...document.querySelectorAll('#menu-tiles button')],at=tiles.indexOf(document.activeElement);
+e.preventDefault();tiles[Math.min(tiles.length-1,Math.max(0,at<0?0:at+MOVE[e.key]))]?.focus();return;}
+if(e.repeat||!(e.key==='Escape'||e.key==='Insert'||/^F([1-9]|1[0-2])$/.test(e.key)))return;e.preventDefault();pressed(e.key);};
 document.addEventListener('keydown',browserKey,true);
 // The show reports whether it is drawing; the player passes that to Studio.
 window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||!e.data.aetherHealth)return;
@@ -937,7 +1001,9 @@ if(!qr.hidden){
 }else{qr.removeAttribute('src');guidance.textContent=s.pairingMessage||'';}
 
 if(step!=='done' || !s.ready || !s.claimed)document.getElementById('saved-show')?.remove();
-document.getElementById('menu').hidden=!(step==='done'&&s.ready&&s.claimed&&home);
+if($('menu'))$('menu').hidden=!(step==='done'&&s.ready&&s.claimed&&home);
+if($('menu-status'))$('menu-status').textContent=describe(s.menu);
+if($('menu-name'))$('menu-name').textContent=s.name||'';
 if(step!=='done'){
   document.querySelector('h1').textContent=SAY[step][0];
   code.textContent=step==='wifi'&&s.setup.hotspot?s.setup.setup_ssid:'';
@@ -948,7 +1014,7 @@ if(step!=='done'){
 }else if(s.ready && s.claimed && home){
   document.getElementById('saved-show')?.remove();
   document.querySelector('h1').textContent='Aether Map';code.textContent='';
-  status.textContent='Show stopped. Press Esc to start it again.';detail.textContent=s.name||'';
+  status.textContent='Show paused. Press Esc (top-left key) to play it.';detail.textContent=s.name||'';
 }else if(s.ready && s.claimed){
   let frame=document.getElementById('saved-show');
   const url='/index.html?output=1'+(s.outputID?'&outputID='+encodeURIComponent(s.outputID):'')+'&release='+encodeURIComponent(s.generation||'');
@@ -958,7 +1024,7 @@ if(step!=='done'){
     frame.allow='autoplay';frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;background:black';
     document.body.append(frame);
     // Say once where the menu is, then get out of the picture.
-    const hint=document.getElementById('hint');hint.hidden=false;setTimeout(()=>{hint.hidden=true;},6000);}
+    const hint=$('hint');if(hint){hint.hidden=false;setTimeout(()=>{hint.hidden=true;},6000);}}
   // Retain the latest release without restarting a saved show behind live video.
   if(document.body.dataset.liveCast==='playing'){
     frame.dataset.resume=url;
@@ -1062,6 +1128,24 @@ class ShowHandler(SimpleHTTPRequestHandler):
                 self.send_error(400)
                 return
             self._json({"ok": True})
+            return
+        if path == "/menu-action":
+            if not self._local() or not self._same_origin():
+                self.send_error(403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                action = json.loads(self.rfile.read(length)).get("action") if 0 < length <= 256 else None
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                action = None
+            if action not in MENU_ACTIONS:
+                self.send_error(400)
+                return
+            ok, detail, after = run_command(self.config, action, {})
+            self._json({"ok": ok, "detail": detail})
+            if after:
+                # After the answer, so the screen hears what is about to happen.
+                threading.Timer(1.0, after).start()
             return
         if path == "/kiosk-exit":
             # The home screen's way to the desktop; the launcher there brings it back.
