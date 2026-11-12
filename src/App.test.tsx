@@ -2,13 +2,13 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { centerTray, environmentButton, mapTools } from "./test-shell";
 import { installPointerEvents } from "./test-pointer";
 
-// The footer widgets toggle from the right-hand view tools, as in CAD.
+// The bottom editors toggle from the standard shell's center icon tray.
 // The Timeline toggle only exists outside the Mapping workspace.
 const openTimelineDock = () => {
-  const rail = screen.getByRole("toolbar", { name: "View tools" });
-  const timeline = within(rail).getByRole("button", { name: "Timeline" });
+  const timeline = within(centerTray()).getByRole("button", { name: "Timeline" });
   if (timeline.getAttribute("aria-pressed") !== "true") fireEvent.click(timeline);
 };
 
@@ -54,7 +54,7 @@ beforeEach(() => {
 function ribbonTool(label: string) {
   // The classic ribbon presents each tool twice (labeled group + compact
   // strip), matching CAD's standard toolbar; either instance runs the tool.
-  return within(screen.getByRole('region', {name:'Map tools'})).getAllByRole('button', {name:label})[0];
+  return within(mapTools()).getAllByRole('button', {name:label})[0];
 }
 
 function changeWorkspace(name: "Mapping" | "Content" | "Scene") {
@@ -79,13 +79,8 @@ const present = (text: string | RegExp) => screen.getAllByText(text).length > 0;
  * Export act on the show rather than on a selection, so they are not ribbon
  * tools — they live with Rename and Save a copy behind the hamburger.
  */
-// The Document controls hamburger lives in the file footer's actions cluster
-// (the standard slot), so the files widget must be open to reach it.
+// The Document controls hamburger is the header's document menu.
 const openDocumentControls = () => {
-  // The dock toggles sit in the right-hand view tools, as in CAD.
-  const rail = screen.queryByRole("toolbar", { name: "View tools" });
-  const files = rail && within(rail as HTMLElement).getByRole("button", { name: "Open files" });
-  if (files && files.getAttribute("aria-pressed") !== "true") fireEvent.click(files);
   fireEvent.click(screen.getAllByRole("button", { name: "Document controls" })[0]);
 };
 /** Opens the media pool in the left Files panel (This show) and returns its items. */
@@ -237,13 +232,12 @@ describe("Aether Map", () => {
     });
   });
 
-  it("Scene and Show offer the backdrop toggle in the view tools, like Mapping", () => {
+  it("Scene and Show offer the backdrop toggle in the environment stack, like Mapping", () => {
     render(<App />);
     for (const name of ["Scene", "Show"] as const) {
       fireEvent.click(screen.getByRole('button',{name:/Workspace:/})); fireEvent.click(screen.getByRole('menuitemradio',{name}));
-      const tools = screen.getAllByRole("toolbar", { name: "View tools" })[0];
       // No backdrop imported yet: present, but nothing to toggle.
-      expect(within(tools).getByRole("button", { name: "Backdrop image" }).hasAttribute("disabled")).toBe(true);
+      expect(environmentButton("Backdrop image").hasAttribute("disabled")).toBe(true);
     }
   });
 
@@ -311,7 +305,7 @@ describe("Aether Map", () => {
   it("opens the Visual gallery from the sidebar + in advanced, as in simple", () => {
     render(<App />);
     changeWorkspace("Scene");
-    fireEvent.click(screen.getByRole("button", { name: "Advanced editor" }));
+    fireEvent.click(environmentButton('Advanced editor'));
     fireEvent.click(within(document.querySelector(".map-visual-panel-title") as HTMLElement).getByRole("button", { name: "Add layer" }));
     expect(screen.getByRole("dialog", { name: "Visual gallery" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Solid color" }));
@@ -321,7 +315,7 @@ describe("Aether Map", () => {
   it("offers the Advanced gallery sources: test pattern, tracker and the show's own pool", () => {
     render(<App />);
     changeWorkspace("Scene");
-    fireEvent.click(screen.getByRole("button", { name: "Advanced editor" }));
+    fireEvent.click(environmentButton('Advanced editor'));
     const open = () => fireEvent.click(within(document.querySelector(".map-visual-panel-title") as HTMLElement).getByRole("button", { name: "Add layer" }));
     open();
     fireEvent.click(screen.getByRole("button", { name: "Test pattern" }));
@@ -334,16 +328,16 @@ describe("Aether Map", () => {
 
   it("opens independent bottom panels and keeps export in the document menu", () => {
     render(<App />);
-    // Mapping has no timeline: its view tools toggle only files and surfaces.
-    const mappingRail = screen.getByRole("toolbar", { name: "View tools" });
-    expect(within(mappingRail).queryByRole("button", { name: "Timeline" })).toBeNull();
-    expect(within(mappingRail).getByRole("button", { name: "Open files" })).toBeTruthy();
-    expect(within(mappingRail).getByRole("button", { name: "Mapped surfaces" })).toBeTruthy();
+    // Mapping has no timeline: its center tray toggles only the surfaces editor,
+    // and there are no bottom document tabs.
+    expect(within(centerTray()).queryByRole("button", { name: "Timeline" })).toBeNull();
+    expect(within(centerTray()).queryByRole("button", { name: "Open files" })).toBeNull();
+    expect(within(centerTray()).getByRole("button", { name: "Mapped surfaces" })).toBeTruthy();
     changeWorkspace("Scene");
-    fireEvent.click(screen.getByRole("button", { name: "Advanced editor" }));
-    // The view tools' Timeline toggle docks the timeline in the footer.
-    const tray = (openTimelineDock(), screen.getByRole("toolbar", { name: "View tools" }));
-    const timeline = within(tray).getByRole("button", { name: "Timeline" });
+    fireEvent.click(environmentButton('Advanced editor'));
+    // The center tray's Timeline toggle opens the timeline as a bottom editor.
+    openTimelineDock();
+    const timeline = within(centerTray()).getByRole("button", { name: "Timeline" });
     const audio = within(screen.getByRole("toolbar", { name:"Timeline tools" })).getByRole("button", { name: "Audio mixer" });
     expect(audio.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(audio);
@@ -445,11 +439,10 @@ describe("Aether Map", () => {
   it("switches rooms from the workspace tray and keeps the document with a Mapping-only toolbar", () => {
     render(<App />);
     addLayerSurface();
-    expect(document.querySelector('.map-ribbon')).not.toBeNull();
-    expect(screen.getByRole('button', {name:'Workspace: Mapping'}).closest('.map-ribbon')).not.toBeNull();
+    expect(screen.getByRole('button', {name:'Workspace: Mapping'}).closest('.aui-workspace-ribbon')).not.toBeNull();
     changeWorkspace('Scene');
     expect(screen.getByRole('region', { name: 'Simple visualization workspace' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced editor' }));
+    fireEvent.click(environmentButton('Advanced editor'));
     openPool();
     expect(screen.getByRole('region', { name: 'Media pool' })).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Files' })[0]);
@@ -475,7 +468,7 @@ describe("Aether Map", () => {
     render(<App />);
     changeWorkspace('Content');
     expect(openPool().getByRole('button', { name: /^Clip 1/ })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     expect(within(screen.getByRole('list', { name: 'Clip visuals' })).getByRole('button', { name: /^Select Colour/ })).toBeTruthy();
     // A pool asset shows its own properties; picking the clip again shows the clip's.
     fireEvent.click(openPool().getByRole('button', { name: /^Colour/ }));
@@ -489,7 +482,7 @@ describe("Aether Map", () => {
   it("Content's timeline is the open clip's: a visual added there appears as a clip on its track", () => {
     render(<App />);
     changeWorkspace('Content');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     const tracks = screen.getByRole('region', { name: 'Timeline tracks' });
     expect(tracks.querySelectorAll('.map-clip')).toHaveLength(1);
     expect(within(tracks).queryByText('Add a visual to create a timeline track.')).toBeNull();
@@ -500,7 +493,7 @@ describe("Aether Map", () => {
   it("Content deletes timeline tracks from a right-click on the track and with the Delete key", () => {
     render(<App />);
     changeWorkspace('Content');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Timeline mode' }), { target: { value: 'advanced' } });
     const region = () => screen.getByRole('region', { name: 'Timeline tracks' });
     const headers = () => region().querySelectorAll('.map-track-header-content');
@@ -522,7 +515,7 @@ describe("Aether Map", () => {
   it("Content's Visuals tab is the card list, and View in its right-click menu switches to the list", () => {
     render(<App />);
     changeWorkspace('Content');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     const cards = screen.getByRole('list', { name: 'Clip visuals' });
     fireEvent.contextMenu(cards);
     fireEvent.click(screen.getByRole('menuitem', { name: /View/ }));
@@ -533,7 +526,7 @@ describe("Aether Map", () => {
   it("Content duplicates a layer, so the same asset can sit behind and in front", () => {
     render(<App />);
     changeWorkspace('Content');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     const cards = () => within(screen.getByRole('list', { name: 'Clip visuals' })).getAllByRole('button', { name: /^Select / });
     fireEvent.contextMenu(cards()[0]);
     fireEvent.click(screen.getByRole('menuitem', { name: /Duplicate asset/ }));
@@ -545,7 +538,7 @@ describe("Aether Map", () => {
     render(<App />);
     addLayerSurface();
     changeWorkspace('Content');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Map tools' })).getByRole('button', { name: 'Colour' }));
+    fireEvent.click(within(mapTools()).getByRole('button', { name: 'Colour' }));
     changeWorkspace('Scene');
     fireEvent.click(openPool().getByRole('button', { name: /^Clip 1/ }));
     expect(screen.getByText(/is picked\. Click surfaces under Apply to surfaces/).textContent).toContain('Its own layers are below.');
@@ -596,8 +589,8 @@ describe("Aether Map", () => {
     expect(order()).toEqual(['Select Foreground', 'Select Background']);
     documentCommand('Redo');
     expect(order()).toEqual(['Select Background', 'Select Foreground']);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced editor' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to simple editor' }));
+    fireEvent.click(environmentButton('Advanced editor'));
+    fireEvent.click(environmentButton('Advanced editor'));
     expect(order()).toEqual(['Select Background', 'Select Foreground']);
   }, 15000); // ~2 s alone; the full parallel suite can push it past the 5 s default.
 
@@ -606,7 +599,7 @@ describe("Aether Map", () => {
     addLayerSurface();
     addLayerSurface();
     changeWorkspace("Scene");
-    fireEvent.click(screen.getByRole("button", { name: "Advanced editor" }));
+    fireEvent.click(environmentButton('Advanced editor'));
     const timelines = within(screen.getByRole("tree", { name: "Scenes" })).getAllByRole("treeitem");
     expect(timelines.map(row => row.textContent)).toEqual([expect.stringContaining("Main")]);
   });
@@ -619,9 +612,9 @@ describe("Aether Map", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Solid color' }));
     expect(screen.getByRole('button', { name: 'Assign to Surface 1' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.change(screen.getByRole('textbox', { name: 'Asset name' }), { target: { value: 'Wall wash' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced editor' }));
+    fireEvent.click(environmentButton('Advanced editor'));
     expect(screen.getByRole('textbox', { name: 'Asset name' }).getAttribute('value')).toBe('Wall wash');
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to simple editor' }));
+    fireEvent.click(environmentButton('Advanced editor'));
     expect(screen.getByRole('button', { name: 'Assign to Surface 1' }).getAttribute('aria-pressed')).toBe('true');
     documentCommand('Undo');
     expect(screen.getByRole('textbox', { name: 'Asset name' }).getAttribute('value')).toBe('Colour');

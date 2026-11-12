@@ -103,7 +103,7 @@ test('Main timeline: modes, reusable drops, cross-track drag, menus, audio, targ
   await settings.getByRole('combobox', { name: 'Color mode' }).selectOption('dark');
   await settings.getByRole('button', { name: /Close/ }).click();
   await page.screenshot({path:info.outputPath('main-advanced-dark.png')});
-  await expect(page.getByRole('tablist', { name: 'Open shows' }).getByRole('tab', { selected: true }).getByRole('status')).toHaveText('Saved');
+  await expect(page.locator('.map-document-state')).toContainText('Saved');
   await page.reload(); await switchWorkspace(page,'Visualization'); await openBottomDock(page,'Timeline');
   await expect(timeline.getByRole('slider',{name:'Master output volume'})).toHaveValue('50');
   await expect(mode).toHaveValue('advanced'); await expect(timeline.locator('.map-clip')).toHaveCount(4);

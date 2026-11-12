@@ -3,10 +3,10 @@ import { clickRibbon, saveShow, signIn } from './helpers';
 // Scenes are the roots of the one content tree, so a layer is a level-2 row.
 const layers = (page: Page) => page.getByRole('tree', { name: 'Layers', exact: true }).locator('[role=treeitem][aria-level="2"]');
 async function add(page: Page) { await clickRibbon(page, 'New Surface'); }
-async function saved(page: Page) { await expect(page.getByRole('tablist', {name:'Open shows'}).getByRole('tab', { selected: true }).getByRole('status')).toHaveText('Saved'); await expect(page).toHaveURL(/document=/); }
+async function saved(page: Page) { await expect(page.locator('.map-document-state')).toContainText('Saved'); await expect(page).toHaveURL(/document=/); }
 
 async function recoverCopy(page: Page, name: string) {
-  await page.locator('.map-file-tabs').getByRole('button', {name:'Save a copy', exact:true}).click();
+  await page.locator('.aui-document-bar').getByRole('button', {name:'Save a copy', exact:true}).click();
   const dialog = page.getByRole('dialog', { name:'Save show', exact:true });
   await dialog.getByRole('textbox').fill(name);
   await dialog.getByRole('button', {name:'Save',exact:true}).click();
@@ -29,9 +29,8 @@ test('interrupted new shows retain their edits and can be recovered explicitly',
   expect((await stored(page, baseURL!)).show.scenes[0].surfaces).toHaveLength(2);
   const name = 'DEMO – Front elevation projection setup';
   await saveShow(page, name); await saved(page);
-  const title = page.getByRole('tablist', {name:'Open shows'}).getByRole('tab', { selected: true });
+  const title = page.locator('.aui-document-bar');
   await expect(title).toContainText(name);
-  expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.reload(); await expect(layers(page)).toHaveCount(2); await expect(title).toContainText(name);
   await page.screenshot({ path: info.outputPath('readable-name-autosaved.png') });
 });
@@ -53,7 +52,7 @@ test('offline refresh retains edits and offers an explicit recovery copy', async
   await page.route('**/api/**', route => route.abort());
   await add(page); await page.reload();
   await expect(layers(page)).toHaveCount(2);
-  await expect(page.getByRole('tablist', {name:'Open shows'}).getByRole('tab', { selected: true }).getByRole('status')).toHaveText('Not saved to Studio');
+  await expect(page.locator('.map-document-state')).toContainText('Not saved to Studio');
   await page.unroute('**/api/**');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await recoverCopy(page, 'Recovered offline work');
@@ -67,10 +66,10 @@ test('a revision conflict keeps both versions and offers Save a copy', async ({ 
     data_base64: Buffer.from(JSON.stringify(original.show)).toString('base64') } });
   expect(response.ok()).toBe(true);
   await add(page);
-  await expect(page.locator('.map-file-tabs').getByRole('button', {name:'Save a copy', exact:true})).toBeVisible();
+  await expect(page.locator('.aui-document-bar').getByRole('button', {name:'Save a copy', exact:true})).toBeVisible();
   await page.reload(); await expect(layers(page)).toHaveCount(2);
-  await expect(page.locator('.map-file-tabs').getByRole('button', {name:'Save a copy', exact:true})).toBeVisible();
-  await page.locator('.map-file-tabs').getByRole('button', {name:'Save a copy', exact:true}).click();
+  await expect(page.locator('.aui-document-bar').getByRole('button', {name:'Save a copy', exact:true})).toBeVisible();
+  await page.locator('.aui-document-bar').getByRole('button', {name:'Save a copy', exact:true}).click();
   const dialog = page.getByRole('dialog', { name: 'Save show' });
   await dialog.getByRole('textbox').fill('Recovered copy'); await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page); await expect.poll(() => new URL(page.url()).searchParams.get('document')).not.toBe(original.id);

@@ -2,6 +2,7 @@
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import App from './App';
+import { environmentButton } from './test-shell';
 import {installPointerEvents} from './test-pointer';
 import {configureMidi,midiState,setMidiAssignments,stopMidi} from './live/midi';
 vi.mock('./features/ShaderMedia',()=>({ShaderMedia:()=> <span/>}));
@@ -22,7 +23,7 @@ test('actual App routes canonical MIDI motion to Performance and LED feedback; m
  Object.defineProperty(navigator,'requestMIDIAccess',{configurable:true,value:vi.fn().mockResolvedValue({inputs:new Map([[input.id,input]]),outputs:new Map([[output.id,output]]),onstatechange:null})});
  const view=render(<App/>);fireEvent.click(screen.getByRole('button',{name:/Workspace:/}));fireEvent.click(screen.getByRole('menuitemradio',{name:'Scene'}));
  fireEvent.click(screen.getByRole('button',{name:'Browse visual gallery'}));fireEvent.click(screen.getByRole('button',{name:'Solid color'}));
- fireEvent.click(screen.getByRole('button',{name:'Performance'}));const performance=screen.getByRole('dialog',{name:'Performance'});
+ fireEvent.click(environmentButton('Performance'));const performance=screen.getByRole('dialog',{name:'Performance'});
  fireEvent.click(within(performance).getByRole('button',{name:'Opacity motion'}));fireEvent.click(within(performance).getByRole('button',{name:'Add modulation'}));
  fireEvent.change(within(performance).getByRole('combobox',{name:'Opacity source'}),{target:{value:'midi'}});
  const field=within(performance).getByRole('textbox',{name:'Opacity controller'});fireEvent.change(field,{target:{value:'13'}});fireEvent.blur(field);

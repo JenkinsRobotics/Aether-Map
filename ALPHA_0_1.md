@@ -4,18 +4,17 @@ Release tag: `v0.1.0-alpha.1`. This is a developer preview.
 
 ## Shared interface
 
-The approved Model Studio design is the default: a transparent document header,
-compact app/settings/account controls, floating resizable side cards, matched
-216px default side widths, a separate auxiliary tray and contextual tool trays.
-Saved layout and theme preferences remain respected. The shared presentation is
-implemented in Aether UI rather than copied into each product. Existing product
-commands, document formats and engine ownership are retained.
-
-All eight frontends consume Aether UI `0.2.0-alpha.145` and artwork
-`0.2.0-alpha.27`. Product-specific session packages retain their existing runtime
-code with compatible peer metadata. Model Studio rendering and environment
-presets, shared feature-tree controls, icons and branding remain in Aether UI
-and Aether Assets.
+Aether Map renders the locked Aether app shell, `StandardAppShell` from Aether UI
+`0.2.0-alpha.286` (2026-11-11): header with search and the floating/docked
+switch; Map's tool bar on top; the left tray (Comments, AI advisor, Version
+control, Files, item-tree toggle) under the Layers or Show tree; five object
+tabs on the right (Inspector holds the selected output's device and render,
+Properties the selection, and a visual's Transform, Materials and appearance and
+Effects their own tabs); the center icon tray (tools, then the Mapped surfaces
+and Timeline bottom-editor toggles, then window commands) with Map's view
+controls in the environment stack. Files is Media pool | Drive, with the shared
+Drive browser. There are no bottom document tabs; shows and scenes open from
+Files. Saved show formats, commands and output-to-scene binding are unchanged.
 
 ## Get the versioned packages
 

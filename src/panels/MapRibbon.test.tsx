@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render } from "@testing-library/react";
-import { expect, test } from "vitest";
-import { MapRibbon } from "./MapRibbon";
+import { renderHook } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { useMapRibbon } from "./MapRibbon";
 
 const none = () => {};
 const props = {
@@ -12,11 +12,14 @@ const props = {
   onSetupImage: none, showInput: false, onInput: none, blackout: false, onBlackout: none,
 };
 
-test("the Docked layout uses the docked tool bar and every other layout the floating one", () => {
-  const { container, rerender } = render(<MapRibbon {...props} docked />);
-  expect(container.querySelector(".aui-workspace-ribbon")?.getAttribute("data-variant")).toBe("docked");
-  rerender(<MapRibbon {...props} docked={false} />);
-  expect(container.querySelector(".aui-workspace-ribbon")?.getAttribute("data-variant")).toBe("floating");
-  // The workspace picker is part of the standard tool bar.
-  expect(container.querySelector(".aui-workspace-ribbon-workspaces")).not.toBeNull();
+// The shell draws the tool bar; Map supplies its workspaces, tabs and tools, and the same tools to header search.
+test("supplies the standard tool bar's data and runs tools found by header search", () => {
+  const onTool = vi.fn();
+  const { result } = renderHook(() => useMapRibbon({ ...props, onTool }));
+  expect(result.current.toolbar.workspaces.map(w => w.label)).toEqual(["Mapping", "Content", "Scene", "Show"]);
+  expect(result.current.toolbar.tabs.map(t => t.label)).toEqual(["Create"]);
+  const pen = result.current.commands.find(c => c.label === "Pen");
+  expect(pen?.id).toBe("tool:pen");
+  result.current.run("pen");
+  expect(onTool).toHaveBeenCalledWith("pen");
 });

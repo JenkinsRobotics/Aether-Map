@@ -1651,3 +1651,12 @@
 /* The Show preview's zoom, in the Mapping canvas's corner and style. */
 .map-show-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; z-index: 2; }
 .map-show-zoom button { min-width: 28px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--aether-color-bg-hover, #333); color: inherit; cursor: pointer; font: inherit; }
+
+/* The standard shell runs the center edge to edge behind its floating cards;
+   Map's stage (canvas fit, scene preview, show wall) keeps to the space between
+   them and above the center icon tray. */
+.map-shell .map-stage {
+  box-sizing: border-box;
+  padding: var(--aui-workspace-inset-top, 0) var(--aui-workspace-inset-right, 0)
+    calc(var(--aui-workspace-inset-bottom, 0px) + var(--aui-studio-tools-clearance, 0px)) var(--aui-workspace-inset-left, 0);
+}

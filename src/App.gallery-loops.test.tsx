@@ -2,6 +2,7 @@
 import { cleanup,fireEvent,render,screen,within,waitFor } from '@testing-library/react';
 import { afterEach,beforeEach,expect,test,vi } from 'vitest';
 import App from './App';
+import { environmentButton, mapTools } from './test-shell';
 import { installPointerEvents } from './test-pointer';
 vi.mock('./features/ShaderMedia',()=>({ShaderMedia:()=> <span/>}));
 vi.mock('./features/ShaderThumbnail',()=>({ShaderThumbnail:()=> <span/>}));
@@ -33,17 +34,17 @@ test('real app imports and replaces Simple loops with layer ordering, cross-mode
  fireEvent.click(within(screen.getByRole('region',{name:'Layer properties'})).getByRole('button',{name:/^Options for /}));fireEvent.click(screen.getByRole('menuitem',{name:'Replace layer'}));await chooseLoop('Golden Confetti','Replace selected visual');
  expect(order()).toEqual(['Select Prismatic Flow.mp4','Select Golden Confetti.mp4']);
  undo();expect(order()).toEqual(['Select Prismatic Flow.mp4','Select Orbital Lights.mp4']);
- fireEvent.click(screen.getByRole('button',{name:'Advanced editor'}));fireEvent.click(screen.getByRole('button',{name:'Switch to simple editor'}));
+ fireEvent.click(environmentButton('Advanced editor'));fireEvent.click(environmentButton('Advanced editor'));
  expect(order()).toEqual(['Select Prismatic Flow.mp4','Select Orbital Lights.mp4']);
 },15000);
 test('Advanced + opens the same gallery and Undo removes that import',async()=>{
- begin();fireEvent.click(screen.getByRole('button',{name:'Advanced editor'}));
+ begin();fireEvent.click(environmentButton('Advanced editor'));
  fireEvent.click(within(document.querySelector('.map-visual-panel-title') as HTMLElement).getByRole('button', { name: 'Add layer' }));await chooseLoop('Liquid Caustics');
  expect(order()).toEqual(['Select Liquid Caustics.mp4']);
  undo();expect(order()).toEqual([]);
 },15000);
 test('a project clip is added from the gallery like any asset and listed with the media',async()=>{
- begin();fireEvent.click(screen.getByRole('button',{name:'Advanced editor'}));
+ begin();fireEvent.click(environmentButton('Advanced editor'));
  // Content makes Clip 1; back in Scene the gallery offers it under Project clips.
  const room=(name:string)=>{fireEvent.click(screen.getByRole('button',{name:/Workspace:/}));fireEvent.click(screen.getByRole('menuitemradio',{name}));};
  room('Content');room('Scene');
@@ -55,15 +56,15 @@ test('a project clip is added from the gallery like any asset and listed with th
 test('Scene tool row adds visuals beside the surface row; several files import at once; Add to project only pools them',async()=>{
  begin();
  // The Add tools are ordinary tool bar commands, as in Mapping; the surface row is its own panel.
- const tools=screen.getByRole('region',{name:'Map tools'}).querySelector('.aui-workspace-ribbon-group:has([data-tool-id="visual-image"]) .aui-workspace-ribbon-buttons') as HTMLElement;
+ const tools=mapTools().querySelector('.aui-workspace-ribbon-group:has([data-tool-id="visual-image"]) .aui-workspace-ribbon-buttons') as HTMLElement;
  expect(within(tools).getAllByRole('button').map(b=>b.getAttribute('title'))).toEqual(['Image','Video','Camera','Colour','Text','Drawing','Generator']);
- expect(within(screen.getByRole('region',{name:'Map tools'})).queryByRole('region',{name:'Apply to surfaces'})).toBeNull();
- const row=within(screen.getAllByRole('toolbar',{name:'View tools'})[0]).getByRole('button',{name:'Surface row'});
+ expect(within(mapTools()).queryByRole('region',{name:'Apply to surfaces'})).toBeNull();
+ const row=environmentButton('Surface row');
  fireEvent.click(row);expect(screen.queryByRole('region',{name:'Apply to surfaces'})).toBeNull();
  fireEvent.click(row);expect(screen.getByRole('region',{name:'Apply to surfaces'})).toBeTruthy();
  fireEvent.click(within(tools).getByRole('button',{name:'Camera'}));
  expect(order()).toEqual(['Select Webcam']);
- const picker=document.querySelector<HTMLInputElement>('input[type=file][multiple]')!;
+ const picker=document.querySelector<HTMLInputElement>('.map-editor > input[type=file][multiple]')!;
  const click=vi.spyOn(picker,'click').mockImplementation(()=>{});
  fireEvent.click(within(tools).getByRole('button',{name:'Image'}));
  expect(click).toHaveBeenCalled();expect(picker.accept).toBe('image/*');

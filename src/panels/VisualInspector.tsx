@@ -11,9 +11,11 @@ import './SimpleVisualWorkspace.css';
 
 /** The right sidebar's Properties for a visual — the same in simple and
  * advanced, in plain categories: General, the asset's own controls, and
- * Surfaces. Appearance, Transform and Effects are their own sidebar tabs.
+ * Surfaces. Transform, Materials and appearance, and Effects are the shell's other object tabs (`section`).
  * Only timeline work differs: `timelines` shows Timing. */
-export function VisualInspector({ show, visual, timelines = false, placementFrame, onChange, onDuplicate, onRemove, onMove, onReplace, onPickMedia, onAdvanced }: {
+export function VisualInspector({ show, visual, timelines = false, placementFrame, onChange, onDuplicate, onRemove, onMove, onReplace, onPickMedia, onAdvanced, section = 'properties' }: {
+  /** Which object tab this draws: Properties (the default), Transform, Materials and appearance or Effects. */
+  section?: 'properties' | 'transform' | 'appearance' | 'effects';
   show: MapShow; visual: Visual; timelines?: boolean; placementFrame?: [number, number, number, number];
   onChange: (visual: Visual, key?: string | null) => void; onDuplicate: () => void; onRemove: () => void;
   onMove: (direction: SimpleLayerMove) => void; onReplace: () => void; onPickMedia: () => void; onAdvanced?: () => void;
@@ -21,7 +23,13 @@ export function VisualInspector({ show, visual, timelines = false, placementFram
   const locked = visualIsLocked(show, visual);
   const nested = !!visual.timelineRefID;
   const track = show.tracks?.find(t => t.id === visual.trackID);
-  if (track?.kind === 'audio') return <VisualProperties visual={visual} show={show} onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={() => {}} />;
+  if (track?.kind === 'audio') return section !== 'properties' ? null : <VisualProperties visual={visual} show={show} onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={() => {}} />;
+  if (section === 'transform') return <VisualProperties only="transform" timing={timelines} visual={visual} show={show} placementFrame={visual.mapping !== 'span' ? placementFrame : undefined}
+    onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />;
+  if (section === 'appearance') return <VisualProperties only="appearance" simple timing={timelines} visual={visual} show={show}
+    onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />;
+  if (section === 'effects') return nested ? null : <VisualProperties only="effects" timing={timelines} visual={visual} show={show}
+    onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />;
   const kind = nested ? 'Scene' : sourceKind(visualSource(show, visual));
   const layerIDs = [...new Set(simpleVisuals(show).map(v => v.trackID))];
   const layerIndex = layerIDs.indexOf(visual.trackID);
@@ -74,19 +82,6 @@ export function VisualInspector({ show, visual, timelines = false, placementFram
         a video's file and playback, and its presets. */}
     {!nested && <InspectorSection title={`${kind} controls`}>
       <VisualProperties key={visual.id} only="source" simple timing={timelines} visual={visual} show={show} placementFrame={placementFrame}
-        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
-    </InspectorSection>}
-    {/* Placement, look and effects: Properties holds them all, one section each. */}
-    <InspectorSection title="Fit and placement" defaultOpen={false}>
-      <VisualProperties only="transform" timing={timelines} visual={visual} show={show} placementFrame={visual.mapping !== 'span' ? placementFrame : undefined}
-        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
-    </InspectorSection>
-    <InspectorSection title="Appearance" defaultOpen={false}>
-      <VisualProperties only="appearance" simple timing={timelines} visual={visual} show={show}
-        onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
-    </InspectorSection>
-    {!nested && <InspectorSection title="Effects" defaultOpen={false}>
-      <VisualProperties only="effects" timing={timelines} visual={visual} show={show}
         onChange={onChange} onPickMedia={onPickMedia} onDuplicate={onDuplicate} onMove={onMove} />
     </InspectorSection>}
     {/* One visual on several surfaces: a copy on each, or one picture across them. */}

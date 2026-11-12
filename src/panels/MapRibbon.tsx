@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  AetherIcon, OverlayScope, ToolIcon, WorkspaceRibbon,
-  type RibbonToolProps, type WorkspaceRibbonCommand, type WorkspaceRibbonTab,
+  AetherIcon, ToolIcon,
+  type CommandSearchCommand, type RibbonToolProps, type StandardAppShellProps, type WorkspaceRibbonCommand, type WorkspaceRibbonTab,
 } from "@aether/ui";
 import { contextCommandsFor, runContextCommand } from "@aether/ui/context-commands";
 
@@ -10,10 +10,10 @@ import type { MaskTool } from "../mask/tools";
 import type { FeatureKind } from "../features/types";
 import type { CompoundShape } from "../features/shape-groups";
 import { MAP_RIBBON_VARIANTS, MAP_WORKSPACES, ribbonTabsFor, readRibbonTab, type MapRibbonCommand, type MapRibbonTab, type MapWorkspace } from "./map-ribbon-layout";
-import "./MapRibbon.css";
 
-export function MapRibbon(p: {
-  docked: boolean;
+/** Map's tool bar as data for the standard shell (StandardAppShell draws it),
+ *  plus the same tools as header-search commands. */
+export function useMapRibbon(p: {
   /** Scene: make a visual of this kind (image, video, camera, colour, text, drawing, generator). */
   onSceneTool?: (kind: SceneToolKind) => void;
   /** Show workspace: run the next GO cue. */
@@ -151,15 +151,13 @@ export function MapRibbon(p: {
     setVariants((current) => ({ ...current, [family]: key }));
     commands[key].onClick?.();
   };
-  return (
-    <OverlayScope role="region" className="map-ribbon" aria-label="Map tools" data-docked={p.docked || undefined}>
-      {/* The Aether UI tool bar standard: docked under the header, or a floating card at the bottom. */}
-      <WorkspaceRibbon variant={p.docked ? "docked" : "floating"}
-        workspaces={MAP_WORKSPACES}
-        workspaceID={p.workspace} onWorkspaceSelect={selectWorkspace}
-        tabs={ribbonTabs} activeTabID={activeTab} onTabSelect={selectTab}
-        onCommand={runCommand} onVariantSelect={chooseVariant}
-        moreLabel="Tool bar options" moreItems={[{ id: "shortcut-frame", label: "Frame view" }]} />
-    </OverlayScope>
-  );
+  const toolbar: StandardAppShellProps["toolbar"] = {
+    workspaces: MAP_WORKSPACES, workspaceID: p.workspace, onWorkspaceSelect: selectWorkspace,
+    tabs: ribbonTabs, activeTabID: activeTab, onTabSelect: selectTab,
+    onCommand: runCommand, onVariantSelect: chooseVariant,
+    moreItems: [{ id: "shortcut-frame", label: "Frame view" }],
+  };
+  const searchCommands: CommandSearchCommand[] = ribbonTabs.flatMap(tab => tab.groups.flatMap(group => group.tools.map(tool =>
+    ({ id: `tool:${tool.id}`, label: tool.label, icon: tool.icon, disabled: tool.disabled, category: `${tab.label} · ${group.label}` }))));
+  return { toolbar, commands: searchCommands, run: runCommand };
 }

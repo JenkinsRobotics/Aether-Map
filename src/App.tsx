@@ -30,12 +30,16 @@ import { visualSource, addPoolAsset, addVisualTrack, placePoolAsset, removePoolA
 import { SurfaceAnimationProperties } from './panels/SurfaceAnimationProperties';
 import { ModulationContext } from "./features/ModulationContext";
 import { DEFAULT_LFOS } from "./features/types";
-import { ApplicationStatusBar, IconButton, TreePanelSplit, useScopedAetherTheme } from "@aether/ui";
+import { BottomPanel, IconButton, StandardAppShell, TreePanelSplit, useScopedAetherTheme, type WorkspacePanelState } from "@aether/ui";
+import { contextCommandsFor, runContextCommand } from "@aether/ui/context-commands";
+import { useStudioApplications } from "@aether/session/applications";
+import { MidiControlsButton } from "./live/MidiControls";
+import { BodyTrackingStatus } from "./body/BodyTrackingControls";
 import { useDocumentConnection } from "@aether/session/useDocumentConnection";
 import "./CanvasLayout.css";
 import "./panels/MapInspector.css";
 import { MapAssistant, useMapAssistantSessions } from "./panels/MapAssistant";
-import { MapFilesPanel } from "./panels/MapFilesPanel";
+import { MapDrive } from "./panels/MapDrive";
 import { useMapAgent } from "./use-map-agent";
 import { mappingSvg, exportName } from "./projection-export/geometry";
 import { downloadProjection } from "./projection-export/archive";
@@ -60,10 +64,6 @@ import {
   Dialog,
   FieldRow,
   TextField,
-  StudioWorkspace as WorkspaceShell,
-  type WorkspaceShellHandle,
-  standardWorkspacePanels,
-  type WorkspacePanel,
   type LayoutPreset,
 } from "@aether/ui";
 import { duplicateSurface as copySurface } from "./surface-interaction";
@@ -95,9 +95,6 @@ import { BakeSection, type BakeRunner } from './panels/BakeSection';
 import { publishLiveShow } from './live/live-edit';
 import { ProjectMediaPool } from "./panels/ProjectMediaPool";
 import type { PoolRef } from "./media-bins";
-import { carryLeftSidebar } from "./carry-left-sidebar";
-/** The suite's left aux toolbar (CAD): Comments, AI, Versions, Files. */
-const LEFT_AUX = ['comments', 'agent', 'versions', 'files'];
 import { OutputDialog } from "./panels/OutputDialog";
 import {
   ExportWorkspace,
@@ -157,15 +154,14 @@ import { validateTransparentPng } from "./features/transparent-png";
 import type { RecordingSize } from "./export-video";
 import { cameraKey } from "./live/cameras";
 import { useCameraCleanup } from "./live/output-live";
-import { MapRibbon, type SceneToolKind } from "./panels/MapRibbon";
-import { ShowFileTabs, type DocumentEntry } from "./panels/ShowFileTabs";
-import { MapDocumentHeader, MapWorkspaceControls } from "./panels/MapDocumentHeader";
+import { useMapRibbon, type SceneToolKind } from "./panels/MapRibbon";
+import type { DocumentEntry } from "./panels/ProjectMediaPool";
+import { useMapDocument } from "./panels/MapDocumentHeader";
 import { assignClip, createClip, dropOnSurfaceTrack, ensureSurfaceTracks, isClip, projectClips, setClipOnSurfaces } from "./compound-clips";
 import { SurfacePlayback } from "./panels/SurfacePlayback";
 import { ClipBoard } from "./panels/ClipBoard";
 import type { Visual } from "./visual-model";
 import { ClipProperties } from "./panels/ClipProperties";
-import { MapCameraControls, MapViewTools } from "./panels/MapViewTools";
 import { assetCredit, type AssetResult } from "./assets/openverse";
 import type { MapWorkspace } from "./panels/map-ribbon-layout";
 import "./map.css";
@@ -174,6 +170,16 @@ const EXTENSION = ".aethermap";
 
 const TIMELINE_HEIGHT_KEY = "aether-map.timeline-height";
 const INPUT_PREVIEW_KEY = "aether-map.input-preview";
+/** The standard shell's panels (open tabs and trays), one layout for every room. */
+const PANELS_KEY = "aether-map.shell-panels.v1";
+
+/** The canvas owns pan and zoom and registers them as context commands; the
+ * environment stack reaches them the way the context menu does. */
+const canvasCommand = (id: string) => {
+  const host = document.querySelector(".map-canvas-host");
+  const command = host && contextCommandsFor(host).find(entry => entry.id === id);
+  if (command) runContextCommand(command);
+};
 
 // Low enough that the Surfaces strip can be pulled down to just its tiles.
 const MIN_TIMELINE = 72;
@@ -292,26 +298,19 @@ export default function App() {
     setLayout(next);
     try { localStorage.setItem("aether-map.layout.studio-v1", next); } catch { /* Storage is optional. */ }
   };
-  const [panelsOnOuterEdge, setPanelsOnOuterEdge] = useState(() => {
-    try { return localStorage.getItem("aether-map.editor-panel-edge.v2") === "outside"; }
-    catch { return false; }
-  });
-  const [sidebarVariant, setSidebarVariant] = useState<"rail" | "tabs-top" | "tabs-bottom">(() => {
+  const [panels, setPanels] = useState<WorkspacePanelState>(() => {
     try {
-      const saved = localStorage.getItem("aether-map.editor-sidebar.v2");
-      if (saved === "rail" || saved === "tabs-bottom") return saved;
+      const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null");
+      if (saved && typeof saved === "object") return saved;
     } catch { /* Storage is optional. */ }
-    return "rail";
+    return { tree: { placement: "docked" }, properties: { placement: "docked" } };
   });
-  const changeSidebarVariant = (next: "rail" | "tabs-top" | "tabs-bottom") => {
-    setSidebarVariant(next);
-    try { localStorage.setItem("aether-map.editor-sidebar.v2", next); } catch { /* Storage is optional. */ }
+  const changePanels = (next: WorkspacePanelState) => {
+    setPanels(next);
+    try { localStorage.setItem(PANELS_KEY, JSON.stringify(next)); } catch { /* Storage is optional. */ }
   };
-  const changePanelEdge = (outside: boolean) => {
-    setPanelsOnOuterEdge(outside);
-    try { localStorage.setItem("aether-map.editor-panel-edge.v2", outside ? "outside" : "inside"); }
-    catch { /* Storage is optional. */ }
-  };
+  /** Opens a side-tray panel (an object tab, or an aux panel such as notes). */
+  const showPanel = (id: string) => setPanels(current => current[id] && current[id].placement !== "hidden" ? current : { ...current, [id]: { placement: "docked" } });
   const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("");
@@ -345,24 +344,22 @@ export default function App() {
   // Every open output window, by output id. `deviceSize` below is whichever one
   // the selected output owns, for the panels that describe a single device.
   const [displays, setDisplays] = useState<Record<string, OutputDisplay>>({});
-  // The footer widget area (file row, mapped surfaces, timeline) is toggled
-  // from the aux toolbar like the other auxiliary panels.
+  // The bottom editors (mapped surfaces, timeline) open from the center tray's toggles.
   const [bottomWidget, setBottomWidget] = useState<string | null>(() => {
     try {
       const saved = localStorage.getItem("aether-map.bottom-dock.v1");
-      if (saved === "closed") return null;
-      if (saved && ["files", "surfaces", "timeline"].includes(saved)) return saved;
+      if (saved === "surfaces" || saved === "timeline") return saved;
     } catch { /* Storage is optional. */ }
-    return "files";
+    return null;
   });
-  const pickBottomWidget = (id: string) => setBottomWidget(current => {
-    const next = current === id ? null : id;
+  const setBottom = (next: string | null) => {
+    setBottomWidget(next);
     try { localStorage.setItem("aether-map.bottom-dock.v1", next ?? "closed"); } catch { /* Storage is optional. */ }
-    return next;
-  });
-  // The timeline widget belongs to the visualization and show workspaces only.
-  const dockWidget = bottomWidget === "timeline" && (mode === "mapping" || simple) ? "files" : bottomWidget;
-  const [fileMenuTarget, setFileMenuTarget] = useState<HTMLSpanElement | null>(null);
+  };
+  const pickBottomWidget = (id: string) => setBottom(dockWidget === id ? null : id);
+  // The timeline belongs to the visualization and show workspaces only.
+  const timelineAvailable = mode !== "mapping" && !simple;
+  const dockWidget = bottomWidget === "timeline" && !timelineAvailable ? null : bottomWidget;
   const [xray, setXray] = useState(false);
   // The Visuals tab's view, Cards or List, chosen from its right-click menu.
   const [visualsView, setVisualsView] = useState<'cards' | 'tree'>(() => { try { return localStorage.getItem('aether-map.visuals-view') === 'tree' ? 'tree' : 'cards'; } catch { return 'cards'; } });
@@ -399,7 +396,6 @@ export default function App() {
     { id: 'generator', run: addVisual },
   ];
   const galleryIntent = () => gallery && gallery !== 'add' ? { kind: 'replace-visual' as const, targetID: gallery } : { kind: 'simple' as const };
-  const workspaceShell = useRef<WorkspaceShellHandle>(null);
   /**
    * Which tree the Properties panel is answering for. Layers, Scenes and Outputs
    * each keep their own selection, so "what is selected" is genuinely ambiguous
@@ -608,7 +604,7 @@ export default function App() {
     setSelectedLayerIDs([]);
     setSelectedOutputID(id); setFocus("output");
     setSelectedPoolID(null);
-    if (id) workspaceShell.current?.showPanel("properties");
+    if (id) showPanel("properties");
     setSelectedID(null); setSelectedClipID(null);
 
   }, []);
@@ -648,7 +644,7 @@ export default function App() {
   );
   const selectAsset = (surfaceID: string, clipID: string | null) => {
     setFocus("layer");
-    workspaceShell.current?.showPanel("properties");
+    showPanel("properties");
     const visual = show.visuals?.find(v => v.id === clipID || v.id === surfaceID || sourceID(v.id) === clipID);
     if (visual && !visual.targets.some(t => t.sceneID === show.activeSceneId)) {
       const target = visual.targets.find(t => show.scenes.some(s => s.id === t.sceneID));
@@ -731,7 +727,7 @@ export default function App() {
       : withSurfaces(current, list => [...list, next]));
     setFocus("layer");
     setSelectedLayerIDs([]);
-    workspaceShell.current?.showPanel("properties");
+    showPanel("properties");
     setSelectedID(surface.id); setSelectedClipID(added?.clip.id ?? null);
     if (added) seek(added.clip.startS);
   };
@@ -756,7 +752,7 @@ export default function App() {
   const selectSurface = useCallback((id: string | null) => {
     setFocus("layer");
     setSelectedPoolID(null);
-    if (id) workspaceShell.current?.showPanel("properties");
+    if (id) showPanel("properties");
     setSelectedLayerIDs([]);
 
     // Node editing and painting are modes you stay in: selecting something while
@@ -829,7 +825,7 @@ export default function App() {
   // should not require scrolling past the canvas wiring.
   const leaveScene = useCallback(() => {
     setFocus("scene");
-    workspaceShell.current?.showPanel("properties");
+    showPanel("properties");
     setSelectedLayerIDs([]);
 
     setSelectedID(null);
@@ -1151,24 +1147,7 @@ export default function App() {
     if (!id) throw new Error("The file could not be imported. Check the file format and your project connection, then try again.");
   }, [addMedia]);
 
-  // The footer dock's widgets toggle from the right-hand view tools, where CAD
-  // keeps its tray toggle (Jonathan, 2026-10-25).
-  const dockToggles = [
-    {id:"dock-files",label:"Open files",icon:<AetherIcon name="folder"/>,pressed:dockWidget==="files",onToggle:()=>pickBottomWidget("files")},
-    {id:"dock-surfaces",label:"Mapped surfaces",icon:<AetherIcon name="surface-map"/>,pressed:dockWidget==="surfaces",onToggle:()=>pickBottomWidget("surfaces")},
-    ...(mode==="mapping"||simple?[]:[{id:"dock-timeline",label:"Timeline",icon:<AetherIcon name="timeline"/>,pressed:dockWidget==="timeline",onToggle:()=>pickBottomWidget("timeline")}]),
-  ];
-  // The left aux toolbar is the suite's (CAD): Comments, AI, Versions, Files,
-  // while Map's own panels sit on the right
-  // (Jonathan, 2026-10-25). Command-only panels stay where their commands open them.
-  const railPanels = (left: WorkspacePanel[], right: WorkspacePanel[]) => {
-    // The left aux toolbar is the suite standard only; Map's own panels go right.
-    const order = LEFT_AUX, pinned = mode === 'show' ? 'show-outputs' : 'layers';
-    const stays = (panel: WorkspacePanel) => panel.id === pinned || order.includes(panel.id) || panel.inToolbar === false;
-    return { leftPanels: left.filter(stays).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), rightPanels: [...right, ...left.filter(panel => !stays(panel)).map(panel => ({ ...panel, separatorBefore: false }))] };
-  };
-  // The file row (bottom dock) and CAD's left Files browser: the same tabs.
-  // The one file row's entries for this document: its Shows and Scenes.
+  // The document's Shows and Scenes, listed in Files › Media pool.
   // Canvases are not files: they live in Mapping's layer tree (artboards).
   const documentEntries: DocumentEntry[] = [
     ...(show.shows ?? []).map(p => ({ id: `show:${p.id}`, label: p.name, kind: 'show' as const, icon: <AetherIcon name="play" /> })),
@@ -1184,12 +1163,10 @@ export default function App() {
   const createEntry = (kind: 'scene' | 'show' | 'file') => {if(kind==='show'){edit(s=>{const n=normalizeShowTimeline(s),p=newShowProgram(n,`Show ${(n.shows?.length??0)+1}`);return {...n,shows:[...(n.shows??[]),p],activeShowID:p.id};});enterMode('show');return;}
           {edit(s=>createTimeline(s,`Scene ${(show.timelines?.length??0)+2}`));enterMode('visualization');}};
   const activeEntryID = mode==='show'?`show:${activeShow(show)?.id}`:mode==='mapping'?undefined:mode==='content'?`clip:${openClip?.id}`:`scene:${currentTimelineID(show)}`;
-  const fileTabs = (variant: 'bar' | 'browser') => <ShowFileTabs variant={variant} file={file} saveState={saveState} connection={documentConnection} onSaveCopy={()=>rename(true)} status={error||status} fileActions={variant === 'bar' ? <span ref={setFileMenuTarget}/> : undefined}
-        entries={documentEntries} activeEntry={activeEntryID} onEntry={openEntry} onCreate={createEntry} contents={{activeID:show.activeSceneId, documentGroups:[{id:"scenes",label:"Scenes",items:show.scenes.map(scene=>({id:scene.id,name:scene.name,kind:"scene",detail:"Scene",icon:<AetherIcon name="scene"/>}))}], onOpenItem:item=>selectScene(item.id)}}/>;
   // The project's Media pool: imported media, sources and clips, in bins.
   const poolProps = {show, urls, edit: (change: (s: MapShow) => MapShow) => edit(change),
       onPick: (ref: PoolRef) => {
-        if (ref.kind === 'asset') { setSelectedPoolID(ref.id); setSelectedClipID(null); setSelectedID(null); workspaceShell.current?.showPanel('properties'); }
+        if (ref.kind === 'asset') { setSelectedPoolID(ref.id); setSelectedClipID(null); setSelectedID(null); showPanel('properties'); }
         else if (mode === 'content') { setOpenClipID(ref.id); setSelectedPoolID(null); setSelectedClipID(null); setSelectedID(null); }
         else if (mode === 'visualization') { setScenePickID(ref.id); setSelectedPoolID(null); setSelectedClipID(null); setSelectedID(null); }
       },
@@ -1338,14 +1315,6 @@ export default function App() {
       for (const cue of activeShow(showRef.current)?.cues ?? []) if (cue.trigger === 'midi' && cue.control === cc) runCueRef.current(cue);
     });
   }, [mode]);
-  // The workspace never controls the left sidebar: switching rooms keeps it
-  // as it was (open, closed, which tab).
-  const room = { key: simple ? "aether-map.simple-visuals.studio-v1" : `aether-map.${mode}.studio-v1`, pinned: mode === "show" ? "show-outputs" : "layers" };
-  const lastRoom = useRef(room);
-  if (lastRoom.current.key !== room.key) { carryLeftSidebar(lastRoom.current, room, layout, LEFT_AUX); lastRoom.current = room; }
-  if (!persistence.ready) return <div role="status" className="map-loading">{error || "Opening your show…"}
-    {persistence.openingAuth && <Button onClick={() => location.assign(`/?next=${encodeURIComponent(location.pathname + location.search)}`)}>Sign in to open show</Button>}
-  </div>;
 
   // Show control: edit the show timeline; fire cues from the timeline, GO and MIDI.
   const editShowTimeline = (change: (timeline: ShowTimeline) => ShowTimeline) => edit(s => withActiveShow(normalizeShowTimeline(s), program => ({ ...program, ...change(program) })));
@@ -1424,69 +1393,134 @@ export default function App() {
   const showScenes = layersPanel("scene-picker");
   const viewableSurfaces = (scene?.surfaces ?? []).filter(s => !s.sceneCanvas && s.kind !== "mask");
   const renderSurface = viewableSurfaces.find(s => s.id === renderSurfaceID);
+  const visualInspector = (section: 'properties' | 'transform' | 'appearance' | 'effects') => selectedVisual && <VisualInspector key={`${section}:${selectedVisual.id}`} section={section} visual={selectedVisual} show={show} timelines={!simple}
+              placementFrame={selectedVisual.mapping !== 'span' ? previewSurface?.source.rect : undefined}
+                onChange={(visual,key) => assets.change(visual.id, visual,key)} onPickMedia={() => pickMedia('assign', selectedVisual.id)}
+                onDuplicate={() => assets.duplicate(visualSurface(show, selectedVisual), selectedVisual)}
+                onRemove={() => assets.remove(selectedVisual.id, selectedVisual.id)} onReplace={() => setGallery(selectedVisual.id)}
+                onMove={direction => edit(current => moveSimpleVisual(current, selectedVisual.id, direction))}
+                onAdvanced={simple ? () => changeVisualEditor('advanced') : undefined} />;
+  const ribbon = useMapRibbon({ onGo: runNextGo,
+    onSceneTool: kind => sceneTools.find(t => t.id === kind)?.run(),
+    workspace: mode,
+    onWorkspace: enterMode,
+    onSave: save,
+    onOutput: ()=>setChoosingOutput(true),
+    playing: transport.playing,
+    onPlay: togglePlay,
+    canUndo: document_.canUndo,
+    canRedo: document_.canRedo,
+    onUndo: undo,
+    onRedo: redo,
+    tool: tool,
+    onTool: next=>{setTool(next);stageRef.current?.querySelector<HTMLElement>('.map-canvas-host')?.focus({preventScroll:true});},
+    cutout: cutout,
+    onCutout: ()=>setCutout(v=>!v),
+    onAdd: addFeature,
+    onAddCompound: addCompound,
+    onSetupImage: ()=>backgroundRef.current?.click(),
+    onTransparentPng: ()=>pickMedia('new-layer',undefined,true),
+    onEdit: ()=>selectedID&&(selectedClipID?editAsset(selectedID,selectedClipID):editSurface(selectedID)),
+    hasSelection: focus==='output'?Boolean(selectedOutputID&&selectedOutput):Boolean(selectedVisual||selectedID&&resolveTreeID(show,selectedID)),
+    canEdit: focus!=='output'&&(Boolean(selectedVisual)||Boolean(selected)||backgroundSelected),
+    canDelete: focus==='output'?Boolean(selectedOutputID&&selectedOutput):Boolean(selectedVisual?!selectedVisual.locked:selectedID&&(selectedLayerIDs.includes(selectedID)?selectedLayerIDs:[selectedID]).every(id=>canDeleteLayer(show,id))),
+    onDelete: ()=>{if(focus==='output'){if(selectedOutputID)deleteOutput(selectedOutputID);}else if(selectedVisual)assets.remove(selectedVisual.id,selectedVisual.id);else if(selectedID)deleteLayer(selectedID);},
+    onImport: ()=>svgRef.current?.click(),
+    onExport: exportProject,
+    canExport: Boolean(file),
+    onMedia: ()=>pickMedia('layer'),
+    showInput: showInput,
+    onInput: toggleInput,
+    onNewOutput: addOutput,
+    onDevices: ()=>setManagingDevices(true),
+    onWireframe: exportWireframe,
+    blackout: Boolean(show.output.blackout),
+    onBlackout: ()=>edit(s=>({...s,output:{...s.output,blackout:!s.output.blackout}})) });
+  const documentControls = useMapDocument({ file, workspace: mode, onWorkspace: enterMode, preset: layout, onPresetChange: changeLayout,
+    onUndo: undo, onRedo: redo, canUndo: document_.canUndo, canRedo: document_.canRedo,
+    onImport: () => svgRef.current?.click(), onExport: exportProject, onExportOptions: () => setExportOptions(true), onWireframe: exportWireframe, canExport: Boolean(file),
+    onSave: save, onStatus: setStatus, onRename: () => rename(), onSaveCopy: () => rename(true),
+    surfaceLook: show.surfaceLook ?? DEFAULT_SURFACE_LOOK, onSurfaceLook: surfaceLook => edit(current => ({ ...current, surfaceLook }), "surface-look"),
+    onShowPanel: showPanel });
+  const applications = useStudioApplications();
+  if (!persistence.ready) return <div role="status" className="map-loading">{error || "Opening your show…"}
+    {persistence.openingAuth && <Button onClick={() => location.assign(`/?next=${encodeURIComponent(location.pathname + location.search)}`)}>Sign in to open show</Button>}
+  </div>;
+
+  const saveLabel = saveState.phase === "saved" && file ? "Saved" : saveState.phase === "saving" || saveState.phase === "pending" ? "Saving…" : saveState.status === 401 ? "Sign in to save" : "Not saved to Studio";
+  const backdrop = mode === 'show' ? (show.scenes.some(s => s.setupBackground) ? show.scenes.some(s => s.setupBackground?.visible) : null) : scene?.setupBackground ? scene.setupBackground.visible : null;
+  // Environment stack: the workspace's own view controls (Mapping edits the
+  // canvas; the other rooms toggle their output previews).
+  const environment = [
+    ...(mode === "mapping" ? [
+      { id: "zoom-fit", label: "Fit canvas", icon: <AetherIcon name="fit" /> },
+      { id: "zoom-in", label: "Zoom in", icon: <AetherIcon name="zoom-in" /> },
+      { id: "zoom-out", label: "Zoom out", icon: <AetherIcon name="zoom-out" /> },
+      { id: "grid", label: "Grid", icon: <AetherIcon name="grid-3" />, pressed: mappingPreferences.grid },
+      { id: "xray", label: "X-ray", icon: <AetherIcon name="cube-transparent" />, pressed: xray },
+      { id: "snap", label: "Snap", icon: <AetherIcon name="timeline-snap" />, pressed: mappingPreferences.snapping },
+    ] : [{ id: "input", label: "Input preview", icon: <AetherIcon name="monitor" />, pressed: showInput }]),
+    ...(mode === "visualization" ? [
+      { id: "editor", label: "Advanced editor", icon: <AetherIcon name="timeline-tracks" />, pressed: visualEditor === "advanced" },
+      { id: "surfaces", label: "Surface row", icon: <AetherIcon name="surface" />, pressed: showSurfaceRow },
+      { id: "render-view", label: "Render view", icon: <AetherIcon name="eye" />, items: [{ id: "render:", label: "Whole scene", checked: !renderSurface },
+        ...viewableSurfaces.map(s => ({ id: `render:${s.id}`, label: `Surface · ${s.name}`, checked: renderSurface?.id === s.id }))] },
+      { id: "performance", label: "Performance", icon: <AetherIcon name="sliders" /> },
+    ] : []),
+    ...(mode !== "content" ? [{ id: "backdrop", label: "Backdrop image", icon: <AetherIcon name="image" />, pressed: backdrop === true, disabled: backdrop === null }] : []),
+    { id: "blackout", label: "Blackout", icon: <AetherIcon name="hidden" />, pressed: Boolean(show.output.blackout) },
+  ];
+  const environmentAction = (id: string) => {
+    if (id.startsWith("zoom-")) canvasCommand(id);
+    else if (id.startsWith("render:")) setRenderSurfaceID(id.slice("render:".length));
+    else if (id === "grid") setMappingPreferences({ grid: !mappingPreferences.grid });
+    else if (id === "xray") setXray(v => !v);
+    else if (id === "snap") setMappingPreferences({ snapping: !mappingPreferences.snapping });
+    else if (id === "input") toggleInput();
+    else if (id === "editor") changeVisualEditor(visualEditor === "advanced" ? "simple" : "advanced");
+    else if (id === "surfaces") toggleSurfaceRow();
+    else if (id === "performance") setPerformanceOpen(true);
+    // Show's wall shows every canvas, so its toggle switches all their backdrops.
+    else if (id === "backdrop") edit(current => { const on = !current.scenes.some(s => (mode === 'show' || s.id === current.activeSceneId) && s.setupBackground?.visible);
+      return { ...current, scenes: current.scenes.map(item => (mode === 'show' || item.id === current.activeSceneId) && item.setupBackground ? { ...item, setupBackground: { ...item.setupBackground, visible: mode === 'show' ? on : !item.setupBackground.visible } } : item) }; });
+    else if (id === "blackout") edit(s => ({ ...s, output: { ...s.output, blackout: !s.output.blackout } }));
+  };
+  // Center icon tray: tools, then the bottom-editor toggles, then window commands.
+  const centerAction = (id: string) => {
+    if (id === "dock-surfaces") pickBottomWidget("surfaces");
+    else if (id === "dock-timeline") pickBottomWidget("timeline");
+    else if (id === "media") pickMedia("layer");
+    else runShellCommand(id);
+  };
+  const runShellCommand = (id: string) => id.startsWith("tool:") ? ribbon.run(id.slice("tool:".length)) : documentControls.run(id);
+  const hint = (text: string) => <p className="map-hint">{text}</p>;
+  const visualTab = (section: 'transform' | 'appearance' | 'effects', text: string) => mode !== 'show' && selectedVisual ? visualInspector(section) : hint(text);
   return (
     <TimelineAudioProvider><ModulationContext.Provider value={{ lfos: show.lfos ?? DEFAULT_LFOS, timeS, onLfos: lfos => edit(current => ({ ...current, lfos })) }}>
-    <div className="map-editor aui-studio-app aether-theme-model-studio">
+    <div className="map-editor">
       <TimelineAudio show={mode === 'show' ? showForOutput(playbackShow, rehearsalOutput) : playbackShow} timeS={timeS} playing={transport.playing} urls={urls} />
-      <MapDocumentHeader fileMenuTarget={fileMenuTarget} visualEditor={visualEditor} onVisualEditor={changeVisualEditor} workspace={mode} onWorkspace={enterMode} file={file} preset={layout}
-        onUndo={undo} onRedo={redo} canUndo={document_.canUndo} canRedo={document_.canRedo}
-        onImport={() => svgRef.current?.click()} onExport={exportProject} onExportOptions={() => setExportOptions(true)} onWireframe={exportWireframe} canExport={Boolean(file)}
-        onPresetChange={changeLayout} onSave={save} onStatus={setStatus}
-        panelsOnOuterEdge={panelsOnOuterEdge} onPanelEdgeChange={changePanelEdge}
-        sidebarVariant={sidebarVariant} onSidebarVariantChange={changeSidebarVariant}
-        onRename={() => rename()} onSaveCopy={() => rename(true)}
-        surfaceLook={show.surfaceLook ?? DEFAULT_SURFACE_LOOK}
-        onSurfaceLook={(surfaceLook) => edit((current) => ({ ...current, surfaceLook }), "surface-look")}
-        onShowPanel={id => workspaceShell.current?.showPanel(id)} />
-      <div className="map-editor-content">
       <SaveGuard state={saveState} recoveries={persistence.recoveries} onRecover={id => void persistence.recover(id)} onKeepSaved={persistence.keepSaved}
         onSignIn={persistence.signIn} onRetry={() => void persistence.retry()} onCopy={() => rename(true)} onDownload={persistence.download} />
       <div className="map-editor-workspace">
-    <WorkspaceShell pinnedPanels={[mode === "show" ? "show-outputs" : "layers"]}
-      workspaceControls={<MapWorkspaceControls workspace={mode} onWorkspace={enterMode} onUndo={undo} onRedo={redo} canUndo={document_.canUndo} canRedo={document_.canRedo} visualEditor={visualEditor} onVisualEditor={changeVisualEditor}
-        renderView={{ value: renderSurface ? renderSurfaceID : "", onChange: setRenderSurfaceID,
-          options: [{ value: "", label: "Whole scene" }, ...viewableSurfaces.map(s => ({ value: s.id, label: `Surface · ${s.name}` }))] }}/>}
-      controllerRef={workspaceShell} toolbarSpan="center" frameToolbar={false} centerBottom={undefined}
-      contentPresentation="framed"
-      sideBottom={{ right: <MapViewTools workspace={mode} dock={dockToggles} onPerformance={() => setPerformanceOpen(true)} showInput={showInput} onInput={toggleInput} surfaceRow={showSurfaceRow} onSurfaceRow={toggleSurfaceRow}
-        grid={mappingPreferences.grid} onGrid={()=>setMappingPreferences({grid:!mappingPreferences.grid})}
-        xray={xray} onXray={()=>setXray(v=>!v)}
-        snap={mappingPreferences.snapping} onSnap={()=>setMappingPreferences({snapping:!mappingPreferences.snapping})}
-        // Show's wall shows every canvas, so its toggle switches all their backdrops.
-        backdrop={mode === 'show' ? (show.scenes.some(s => s.setupBackground) ? show.scenes.some(s => s.setupBackground?.visible) : null) : scene?.setupBackground ? scene.setupBackground.visible : null}
-        onBackdrop={()=>edit(current=>{const on=!current.scenes.some(s=>(mode==='show'||s.id===current.activeSceneId)&&s.setupBackground?.visible);return {...current,scenes:current.scenes.map(item=>(mode==='show'||item.id===current.activeSceneId)&&item.setupBackground?{...item,setupBackground:{...item.setupBackground,visible:mode==='show'?on:!item.setupBackground.visible}}:item)};})}
-        blackout={Boolean(show.output.blackout)} onBlackout={()=>edit(s=>({...s,output:{...s.output,blackout:!s.output.blackout}}))}/> }}
-      // One shell per room: remounting on switch applies that room's defaults,
-      // and the storage key keeps each room's own remembered layout.
-      key={simple ? "simple-visuals" : mode}
-      storageKey={room.key}
-      // Measure the stage within the window, never from its own split contents.
-      style={{ height: "100%" }}
-      preset={layout}
-      toolPosition={layout === 'docked' ? 'top' : 'bottom'}
-      panelsOnOuterEdge={panelsOnOuterEdge}
-      sidebarVariant={sidebarVariant}
-      preservePanelContent
-      bottom={dockWidget === "files" ? fileTabs('bar')
-        // The surfaces widget keeps Map's own rendered strip (selected surface
-        // highlighted), not the generic parts footer.
-        : dockWidget === "surfaces" ? surfaceStrip
-        : dockWidget === "timeline" ? (mode === 'show' ? <ShowTimelinePanel show={show} timeS={timeS} selectedClipID={selectedShowClipID} onSelectClip={id=>{setSelectedShowClipID(id);if(id){setSelectedCueID(null);workspaceShell.current?.showPanel('properties');}}} onSeek={seek} onEdit={editShowTimeline}/> : workspaceTray) : undefined}
-      statusBar={<ApplicationStatusBar appName="Aether Map" companyName="Jenkins Robotics" connection={hosted ? "connected" : "local"}/>}
-      // The simple editor keeps the standard left sidebar too (Jonathan).
-      defaultOpenLeft={[mode === 'show' ? 'show-outputs' : 'layers']}
-      defaultOpenRight={["properties"]}
-      {...railPanels(standardWorkspacePanels([...(mode === 'show' ? [{id:'show-outputs',title:'Show',icon:<AetherIcon name="play"/>,collection:true,content:
+    <StandardAppShell className="map-shell" application={{ apps: applications, id: "map", name: "Aether Map", onSettings: documentControls.openSettings }}
+      documentName={file?.name.replace(/\.aethermap$/i, "") ?? "Untitled show"} documentMenu={documentControls.menu}
+      documentState={<span className="map-document-state" title={saveState.message ?? (saveState.phase === 'saved' && file ? 'All changes are saved to Studio.' : 'Changes have not reached Studio yet.')}>
+        {file?.branch_label ?? file?.branch ?? "Main"} · {saveLabel}{(error || status) && <span role="status"> · {error || status}</span>}</span>}
+      headerTrailing={<>
+        {saveState.phase === 'conflict' && file && <Button onClick={() => location.reload()} title="Reload the saved version and compare it with this protected draft">Check saved version</Button>}
+        {saveState.message && <Button onClick={() => rename(true)} title={saveState.message}>Save a copy</Button>}
+        <BodyTrackingStatus/><MidiControlsButton/>
+      </>}
+      commands={[...documentControls.commands, ...ribbon.commands]} onCommand={runShellCommand}
+      layout={layout} onLayoutChange={changeLayout} panelState={panels} onPanelStateChange={changePanels}
+      toolbar={ribbon.toolbar}
+      tree={{ title: mode === "show" ? "Show" : "Layers", icon: <AetherIcon name={mode === "show" ? "play" : "layers"} />, content: mode === "show"
         // The show's lists: Cues, then Players, then Canvases (collapsed). Clips
         // live on the show timeline; outputs and routing are Mapping's.
-        <TreePanelSplit primaryLabel="Cues" secondaryLabel="Players and canvases" storageKey="aether-map.show-cues-split" primary={<CueList show={show} selectedID={selectedCueID} onSelect={id=>{setSelectedCueID(id);if(id)setSelectedShowClipID(null);workspaceShell.current?.showPanel('properties');}} onEdit={editShowTimeline}/>} secondary={
+        ?         <TreePanelSplit primaryLabel="Cues" secondaryLabel="Players and canvases" storageKey="aether-map.show-cues-split" primary={<CueList show={show} selectedID={selectedCueID} onSelect={id=>{setSelectedCueID(id);if(id)setSelectedShowClipID(null);showPanel('properties');}} onEdit={editShowTimeline}/>} secondary={
           <TreePanelSplit primaryLabel="Players" secondaryLabel="Canvases" storageKey="aether-map.show-players-split" collapsible={["primary", "secondary"]} defaultCollapsed={["secondary"]}
-            primary={<PlayersTree show={show} onManage={()=>setManagingDevices(true)}/>} secondary={showScenes}/>}/>}] : []),
-        {
-          id: "layers", collection: true,
-          title: "Layers",
-          icon: <AetherIcon name="layers" />,
-          content: (<>
+            primary={<PlayersTree show={show} onManage={()=>setManagingDevices(true)}/>} secondary={showScenes}/>}/>
+        : <>
             {/* Content and Scene: title + add. The project's clips and media
                 are the Media pool's (the aux sidebar), not a tab here. */}
             {mode === "content" || mode === "visualization"
@@ -1545,32 +1579,31 @@ export default function App() {
               onDelete={deleteOutput} onOpen={openOutputWindow} onClose={closeOutput}
               onDevices={() => setManagingDevices(true)} showName={file?.name?.replace(/\.aethermap$/i, "") || "Show"} />
             } />)(layersPanel)}
-          </>),
-        },
-        ...(scene ? [{ id: "agent", title: "Aether Agent", icon: <AetherIcon name="aether" />,
-          content: <MapAssistant key={`${agentEditorID}:${scene.id}`} show={show} scene={scene}
+          </> }}
+      advisor={scene ? <MapAssistant key={`${agentEditorID}:${scene.id}`} show={show} scene={scene}
             interaction={agentInteraction}
             session={assistantSessions.read(`${agentEditorID}:${scene.id}`)}
             onSession={patch => assistantSessions.patch(`${agentEditorID}:${scene.id}`, patch)}
             surfaceIDs={resolveTreeID(show, selectedID ?? '')?.kind === 'folder'
               ? scene.surfaces.filter(s => folderID(scene.id, s.folder ?? '') === selectedID).map(s => s.id)
-              : [...selectedLayerIDs, ...(selectedID ? [selectedID] : [])]} mediaUrls={urls} /> }] : []),
-      // Standard aux rail (CAD's composition): tasks are merged into the
-      // comments review panel, and Create version / notes / reminders open from
-      // their own commands and the version panel's header, not rail buttons.
-      // The simple visuals editor rides the same standard frame: full aux
-      // panel set and footer toggles, with only the timeline kept to the
-      // advanced visualization and show rooms.
-      ], { features: mode === 'show' ? 'show-outputs' : "layers", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-map.history-tab", history: <MapHistoryPanel history={document_} writable={file?.writable !== false}/> }).filter(panel=>panel.id!=="part-manager" && panel.id!=="tasks" && !(mode === 'show' && panel.id === "layers"))
-        .map(panel=>["create-version","notes","reminders"].includes(panel.id)?{...panel,inToolbar:false}:panel)
-        .concat([
-          {id:"files",title:"Files",icon:<AetherIcon name="folder"/>,content:<MapFilesPanel documentID={file?.id ?? null} connection={documentConnection} onFiles={poolProps.onFiles}>{filesPool}</MapFilesPanel>},
-        ]), [
-        {
-          id: "properties",
-          title: "Properties",
-          icon: <ToolIcon name="properties" />,
-          content: mode === 'show' && (selectedCue || selectedShowClip || selectedShowAudio) ? (selectedCue ? <CueProperties cue={selectedCue} onEdit={editShowTimeline}/> : selectedShowAudio ? <ShowAudioProperties show={show} clip={selectedShowAudio} onEdit={editShowTimeline}/> : <SceneClipProperties show={show} clip={selectedShowClip!} onEdit={editShowTimeline}/>) : (<section aria-label="Selection properties">
+              : [...selectedLayerIDs, ...(selectedID ? [selectedID] : [])]} mediaUrls={urls} /> : undefined}
+      connection={documentConnection} historyTabStorageKey="aether-map.history-tab" history={<MapHistoryPanel history={document_} writable={file?.writable !== false}/>}
+      // Files: this show's Media pool | Drive.
+      files={{ local: { label: "Media pool", icon: <AetherIcon name="collection-folder" />, content: filesPool },
+        drive: <MapDrive documentID={file?.id ?? null} connection={documentConnection} />, onFiles: poolProps.onFiles }}
+      objectTabs={{
+        // Outputs: the projector or player the selected output drives, then
+        // what makes the output (playback and the scene mix, baking, export).
+        inspector: <Inspector className="map-inspector">{outputProperties}<>{mode !== "mapping" && <><ProgramPanel show={show}
+            onMix={(mix) => edit((current) => ({ ...current, mix }), "scene-mix")}
+            onShowChange={(next) => edit((current) => ({ ...current, output: next }), "output-region")} />
+            {mode === 'show' && <ShowPlaybackFields show={show} onEdit={editShowTimeline} onPlayback={mode=>edit(current=>({...current,playback:{mode}}))}
+              onShowName={name=>edit(s=>withActiveShow(s,p=>({...p,name})))} onPlayerShow={id=>edit(s=>({...s,playerShowID:id}))}
+              onDeleteShow={()=>edit(s=>{const id=activeShow(s)?.id;const shows=(s.shows??[]).filter(p=>p.id!==id);return shows.length?{...s,shows,activeShowID:shows[0].id,playerShowID:s.playerShowID===id?undefined:s.playerShowID}:s;})}/>}</>}
+            {hosted && <BakeSection show={show} onBake={bakeForPlayer} />}
+            <ShowExportPanel show={show} name={file?.name.replace(/\.aethermap$/i,'')??'Untitled show'} urls={urls} documentID={file?.id??null} dirty={dirty}
+            onOpenOutput={openOutputWindow} onExportProject={exportProject} onExportWireframe={exportWireframe}/> </></Inspector>,
+        properties: <Inspector className="map-inspector">{mode === 'show' && (selectedCue || selectedShowClip || selectedShowAudio) ? (selectedCue ? <CueProperties cue={selectedCue} onEdit={editShowTimeline}/> : selectedShowAudio ? <ShowAudioProperties show={show} clip={selectedShowAudio} onEdit={editShowTimeline}/> : <SceneClipProperties show={show} clip={selectedShowClip!} onEdit={editShowTimeline}/>) : (<section aria-label="Selection properties">
             {(
             // Scenes and outputs come first: they are whole-tree selections, and
             // the layer branches below are only meaningful when Layers is what
@@ -1586,13 +1619,7 @@ export default function App() {
                 onChange={patch => edit(s => ({ ...s, timelines: s.timelines?.map(t => t.id === openClip.id ? { ...t, ...patch } : t) }), `clip:${openClip.id}`)} />
             : selectedPool ? <PoolProperties asset={selectedPool} show={show} onChange={changePool} onPaint={() => { setTool('paint'); setShowInput(true); }} />
             // One Properties for both editors; only timeline timing differs.
-            : selectedVisual ? <VisualInspector key={selectedVisual.id} visual={selectedVisual} show={show} timelines={!simple}
-              placementFrame={selectedVisual.mapping !== 'span' ? previewSurface?.source.rect : undefined}
-                onChange={(visual,key) => assets.change(visual.id, visual,key)} onPickMedia={() => pickMedia('assign', selectedVisual.id)}
-                onDuplicate={() => assets.duplicate(visualSurface(show, selectedVisual), selectedVisual)}
-                onRemove={() => assets.remove(selectedVisual.id, selectedVisual.id)} onReplace={() => setGallery(selectedVisual.id)}
-                onMove={direction => edit(current => moveSimpleVisual(current, selectedVisual.id, direction))}
-                onAdvanced={simple ? () => changeVisualEditor('advanced') : undefined} />
+            : selectedVisual ? visualInspector('properties')
              : mode === "mapping" && selectedID && resolveTreeID(show, selectedID)?.kind === "folder" ? (() => {
                 const target=resolveTreeID(show,selectedID);if(target?.kind!=="folder")return null;
                 const members=(target.scene?.surfaces??show.unassignedSurfaces).filter(s=>s.folder===target.folder);
@@ -1633,50 +1660,37 @@ export default function App() {
               onRound={(id, shape, points) => {
                 document_.beginGesture(); setMaskShape(id, shape, points); document_.endGesture();
               }} />}
-          </section>),
-        },
-        // The projector or player the selected output drives.
-        { id: "device", title: "Output device", icon: <AetherIcon name="hardware" />,
-          content: outputProperties },
-        // Render makes the output: playback and the scene mix, baking for players, export and recording.
-        { id: "render", title: "Render", icon: <AetherIcon name="export" />,
-          content: <>{mode !== "mapping" && <><ProgramPanel show={show}
-            onMix={(mix) => edit((current) => ({ ...current, mix }), "scene-mix")}
-            onShowChange={(next) => edit((current) => ({ ...current, output: next }), "output-region")} />
-            {mode === 'show' && <ShowPlaybackFields show={show} onEdit={editShowTimeline} onPlayback={mode=>edit(current=>({...current,playback:{mode}}))}
-              onShowName={name=>edit(s=>withActiveShow(s,p=>({...p,name})))} onPlayerShow={id=>edit(s=>({...s,playerShowID:id}))}
-              onDeleteShow={()=>edit(s=>{const id=activeShow(s)?.id;const shows=(s.shows??[]).filter(p=>p.id!==id);return shows.length?{...s,shows,activeShowID:shows[0].id,playerShowID:s.playerShowID===id?undefined:s.playerShowID}:s;})}/>}</>}
-            {hosted && <BakeSection show={show} onBake={bakeForPlayer} />}
-            <ShowExportPanel show={show} name={file?.name.replace(/\.aethermap$/i,'')??'Untitled show'} urls={urls} documentID={file?.id??null} dirty={dirty}
-            onOpenOutput={openOutputWindow} onExportProject={exportProject} onExportWireframe={exportWireframe}/> </> },
-        ...(mode === "mapping" ? [{ id: "setup", title: "Scene setup", icon: <AetherIcon name="file-show" />,
-          content: <SetupBackgroundPanel show={show} onChange={changeBackground} /> }] : []),
-
-      ].filter(panel=>(mode !== 'show' || ['properties','device','render'].includes(panel.id))).map(panel => ({ ...panel, content: <Inspector className="map-inspector">{panel.content}</Inspector> })))}
-      // Visualization's toolbar is the surface bar: pick a visual, then click
-      // surfaces to turn it on or off (the mockup's "Apply to surfaces").
-      // The simple editor keeps the standard toolbar and surface tray too.
-      // Visualization: the standard command field stays; its icon row is the
-      // surface strip — pick a visual, click surfaces to apply it.
-      toolbar={
-        <MapRibbon onGo={runNextGo} onSceneTool={kind => sceneTools.find(t => t.id === kind)?.run()} docked={layout === 'docked'} workspace={mode} onWorkspace={enterMode}
-        onSave={save} onOutput={()=>setChoosingOutput(true)} playing={transport.playing} onPlay={togglePlay}
-        canUndo={document_.canUndo} canRedo={document_.canRedo} onUndo={undo} onRedo={redo}
-        tool={tool} onTool={next=>{setTool(next);stageRef.current?.querySelector<HTMLElement>('.map-canvas-host')?.focus({preventScroll:true});}}
-        cutout={cutout} onCutout={()=>setCutout(v=>!v)} onAdd={addFeature} onAddCompound={addCompound}
-        onSetupImage={()=>backgroundRef.current?.click()} onTransparentPng={()=>pickMedia('new-layer',undefined,true)}
-        onEdit={()=>selectedID&&(selectedClipID?editAsset(selectedID,selectedClipID):editSurface(selectedID))}
-        hasSelection={focus==='output'?Boolean(selectedOutputID&&selectedOutput):Boolean(selectedVisual||selectedID&&resolveTreeID(show,selectedID))}
-        canEdit={focus!=='output'&&(Boolean(selectedVisual)||Boolean(selected)||backgroundSelected)}
-        canDelete={focus==='output'?Boolean(selectedOutputID&&selectedOutput):Boolean(selectedVisual?!selectedVisual.locked:selectedID&&(selectedLayerIDs.includes(selectedID)?selectedLayerIDs:[selectedID]).every(id=>canDeleteLayer(show,id)))}
-        onDelete={()=>{if(focus==='output'){if(selectedOutputID)deleteOutput(selectedOutputID);}else if(selectedVisual)assets.remove(selectedVisual.id,selectedVisual.id);else if(selectedID)deleteLayer(selectedID);}}
-        onImport={()=>svgRef.current?.click()} onExport={exportProject} canExport={Boolean(file)}
-        onMedia={()=>pickMedia('layer')} showInput={showInput} onInput={toggleInput}
-        onNewOutput={addOutput} onDevices={()=>setManagingDevices(true)} onWireframe={exportWireframe}
-        blackout={Boolean(show.output.blackout)} onBlackout={()=>edit(s=>({...s,output:{...s.output,blackout:!s.output.blackout}}))}
-      />}
-
-    >
+          </section>)}</Inspector>,
+        appearance: <Inspector className="map-inspector">{visualTab("appearance", mode === "mapping" ? "" : "Select a visual to change how it looks.")}
+          {mode === "mapping" && <SetupBackgroundPanel show={show} onChange={changeBackground} />}</Inspector>,
+        transform: <Inspector className="map-inspector">{visualTab("transform", "Select a visual to fit and place it. Surfaces move on the canvas.")}</Inspector>,
+        effects: <Inspector className="map-inspector">{visualTab("effects", "Select a visual to add effects.")}</Inspector>,
+      }}
+      centerTray={{ onAction: centerAction,
+        tools: [
+          ...(mode === "mapping" ? [{ id: "tool:select", label: "Select", icon: <ToolIcon name="select" />, pressed: tool === "select" }, { id: "tool:node", label: "Node", icon: <AetherIcon name="node-select" />, pressed: tool === "node" }] : []),
+          ...(mode === "show" ? [{ id: "tool:go", label: "GO", icon: <AetherIcon name="play" /> }] : []),
+          { id: "undo", label: "Undo", icon: <AetherIcon name="undo" />, disabled: !document_.canUndo },
+          { id: "redo", label: "Redo", icon: <AetherIcon name="redo" />, disabled: !document_.canRedo },
+        ],
+        toggles: [
+          { id: "dock-surfaces", label: "Mapped surfaces", icon: <AetherIcon name="surface-map" />, pressed: dockWidget === "surfaces" },
+          ...(timelineAvailable ? [{ id: "dock-timeline", label: "Timeline", icon: <AetherIcon name="timeline" />, pressed: dockWidget === "timeline" }] : []),
+        ],
+        windowCommands: [
+          { id: "library", label: "Open show…", icon: <AetherIcon name="open" /> },
+          { id: "media", label: "Import media…", icon: <AetherIcon name="file-video" /> },
+          { id: "import", label: "Import SVG…", icon: <AetherIcon name="import" /> },
+          { id: "export", label: "Export show", icon: <AetherIcon name="export" />, disabled: !file },
+          { id: "export-options", label: "Export options…", icon: <AetherIcon name="export" /> },
+        ] }}
+      environment={{ actions: environment, onSelect: environmentAction }}
+      bottom={dockWidget ? <BottomPanel ariaLabel="Bottom editors" activeID={dockWidget} onSelect={setBottom} onCollapsedChange={collapsed => { if (collapsed) setBottom(null); }} tabs={[
+        // The surfaces widget keeps Map's own rendered strip (selected surface highlighted).
+        { id: "surfaces", label: "Mapped surfaces", icon: <AetherIcon name="surface-map" />, content: surfaceStrip },
+        ...(timelineAvailable ? [{ id: "timeline", label: "Timeline", icon: <AetherIcon name="timeline" />,
+          content: mode === 'show' ? <ShowTimelinePanel show={show} timeS={timeS} selectedClipID={selectedShowClipID} onSelectClip={id=>{setSelectedShowClipID(id);if(id){setSelectedCueID(null);showPanel('properties');}}} onSeek={seek} onEdit={editShowTimeline}/> : workspaceTray }] : []),
+      ]} /> : undefined}>
       <div ref={stageRef} className={`map-stage${mode === 'visualization' ? ' map-production-workspace' : ''}`} {...stageDrop}>
         {/* Visualization's center, both editors: the selected scene's render
             fills the space, input side by side; advanced adds the timeline. */}
@@ -1697,7 +1711,6 @@ export default function App() {
           <div style={{ width: "100%", height: "100%" }}>
             <div className="map-preview-panes is-output-only">
               <section className="map-output-preview" aria-label="Mapping canvas">
-            <MapCameraControls/>
             <SurfaceCanvas
               xray={xray}
               mappingPreferences={mappingPreferences}
@@ -1768,6 +1781,8 @@ export default function App() {
             </div>
           </div>
         </>}
+      </div>
+    </StandardAppShell>
       </div>
       <input
         ref={fileRef}
@@ -1890,9 +1905,6 @@ export default function App() {
           />
         </FieldRow>
       </Dialog>
-    </WorkspaceShell>
-      </div>
-      </div>
     </div>
     {performanceOpen && <PerformanceView show={show} urls={urls} selectedID={selectedClipID} timeS={timeS} playing={transport.playing}
       onSelect={id => selectAsset(id, id)} onScene={selectScene} onChange={(visual, key) => assets.change(visual.id, visual, key)}

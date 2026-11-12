@@ -69,7 +69,7 @@ test('online video imports into the pool, keys green in editor/output and surviv
   await expect(projected).toBeVisible();
   await expect.poll(async () => (await pixels(projected)).foreground[0]).toBeGreaterThan(220);
   expect((await pixels(projected)).background[3]).toBe(0);
-  await expect(page.getByRole('tablist', {name:'Open shows'}).getByRole('tab', {selected:true}).getByRole('status')).toHaveText('Saved');
+  await expect(page.locator('.map-document-state')).toContainText('Saved');
   const id = new URL(page.url()).searchParams.get('document')!;
   const saved = await page.request.post('/api/library/read', { headers:{ Origin:baseURL! }, data:{ app:'map', id } });
   expect(saved.ok()).toBe(true);

@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useState, type DragEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { AetherIcon, ListToolMenu, Menu, MenuButton, TextField, useFilesPanelActions, type MenuItem } from '@aether/ui';
 import type { MapShow } from '../document';
 import { projectClips } from '../compound-clips';
@@ -9,7 +9,9 @@ import { sourceKind } from '../surface-assets';
 import { formatBytes } from '../format';
 import { duplicateClip } from '../compound-clips';
 import { VisualThumbnail } from './SimpleVisualWorkspace';
-import type { DocumentEntry } from './ShowFileTabs';
+
+/** One entry of the open document: a Show or a Scene, typed. */
+export interface DocumentEntry { id: string; label: string; kind: 'show' | 'scene'; icon: ReactElement }
 
 type View = 'list' | 'gallery';
 type Sort = 'added' | 'name' | 'type';

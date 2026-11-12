@@ -2,6 +2,7 @@
 import { cleanup,fireEvent,render,screen,within } from '@testing-library/react';
 import { afterEach,beforeEach,expect,test,vi } from 'vitest';
 import App from './App';
+import { environmentButton } from './test-shell';
 import { installPointerEvents } from './test-pointer';
 vi.mock('./features/ShaderMedia',()=>({ShaderMedia:()=> <span/>}));
 vi.mock('./features/ShaderThumbnail',()=>({ShaderThumbnail:()=> <span/>}));
@@ -22,13 +23,13 @@ test('actual app shares full presets across Simple, Advanced and Performance wit
  fireEvent.click(screen.getByRole('button',{name:'Recall preset A'}));expect(colors()).toEqual(original);
  undo();expect(colors()).toEqual(randomized);
  undo();expect(colors()).toEqual(original);expect(screen.getByRole('button',{name:'Recall preset A'}).matches(':disabled')).toBe(false);
- fireEvent.click(screen.getByRole('button',{name:'Advanced editor'}));
+ fireEvent.click(environmentButton('Advanced editor'));
  fireEvent.click(screen.getByRole('button',{name:'Random'}));const advanced=colors();fireEvent.click(screen.getByRole('button',{name:'Recall preset A'}));
  undo();expect(colors()).toEqual(advanced);
- fireEvent.click(screen.getByRole('button',{name:'Performance'}));const performance=screen.getByRole('dialog',{name:'Performance'});
+ fireEvent.click(environmentButton('Performance'));const performance=screen.getByRole('dialog',{name:'Performance'});
  expect(within(performance).getAllByRole('button',{name:'Recall preset A'})).toHaveLength(1);
  fireEvent.click(within(performance).getByRole('button',{name:'Recall preset A'}));expect(colors().every(color=>original.includes(color))).toBe(true);
  fireEvent.click(within(performance).getByRole('button',{name:'Undo'}));expect(colors().every(color=>advanced.includes(color))).toBe(true);
- fireEvent.click(within(performance).getByRole('button',{name:'Close'}));fireEvent.click(screen.getByRole('button',{name:'Switch to simple editor'}));
+ fireEvent.click(within(performance).getByRole('button',{name:'Close'}));fireEvent.click(environmentButton('Advanced editor'));
  expect(screen.getByRole('button',{name:'Recall preset A'}).matches(':disabled')).toBe(false);
 },15000);

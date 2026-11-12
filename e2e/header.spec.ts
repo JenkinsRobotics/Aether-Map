@@ -25,8 +25,7 @@ test("Global application sidebar saves shows, shares links and keeps output thro
   await clickRibbon(page, "New Surface");
   await saveShow(page,"Projection demo");
   const id = new URL(page.url()).searchParams.get("document");
-  await expect(page.getByRole("tab", {name:"Projection demo", exact:true})).toBeVisible();
-  await expect(page.locator(".map-file-tabs").getByRole("status")).toHaveText("Saved");
+  await expect(page.locator(".map-document-state")).toContainText("Saved");
   await header.getByRole("button", { name: "Copy document link", exact: true }).click();
   const linkDialog = page.getByRole("dialog", { name: "Document link" });
   const link = new URL(await linkDialog.getByRole("textbox").inputValue());

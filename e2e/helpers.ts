@@ -42,7 +42,7 @@ export async function signIn(page: Page, baseURL: string) {
   });
   expect(response.ok()).toBe(true);
 }
-export const ribbon = (page: Page, name: string) => page.getByRole("region", { name: "Map tools" }).getByRole("button", { name, exact: true });
+export const ribbon = (page: Page, name: string) => page.locator(".aui-workspace-ribbon").getByRole("button", { name, exact: true });
 /** Find commands through the visible tab controls, just as an operator would. */
 export async function clickRibbon(page: Page, name: string) {
   // Historical callers create and place a visual; source creation now lives in the pool.

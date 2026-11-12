@@ -13,14 +13,14 @@ vi.mock('./ShowPreview', () => ({ ShowPreview: ({ placement }: { placement?: unk
 vi.mock('./InputPreview', () => ({ InputPreview: () => <div>Source pixels</div> }));
 afterEach(cleanup);
 const white = (show: MapShow, name = 'White') => addSimpleVisual(show, { mediaId: null, rect: [0, 0, 100, 100], fill: '#fff' }, name);
-// The shared Properties (both editors) plus the sidebar's Effects tab.
+// The shell's object tabs for a visual: Properties, Transform, Materials and appearance, Effects.
 function Harness({ seed, timelines = false, onReplace = vi.fn() }: { seed: MapShow; timelines?: boolean; onReplace?: () => void }) {
   const [show, setShow] = useState(seed), [id, setID] = useState(seed.visuals!.at(-1)!.id);
   const visual = show.visuals!.find(v => v.id === id) ?? show.visuals!.at(-1);
   const change = (v: typeof visual) => setShow(s => ({ ...s, visuals: s.visuals!.map(old => old.id === v!.id ? v! : old) }));
-  return <>{visual && <><VisualInspector show={show} visual={visual} timelines={timelines} onChange={change} onReplace={onReplace} onPickMedia={vi.fn()}
+  return <>{visual && (['properties', 'transform', 'appearance', 'effects'] as const).map(section => <VisualInspector key={section} section={section} show={show} visual={visual} timelines={timelines} onChange={change} onReplace={onReplace} onPickMedia={vi.fn()}
       onDuplicate={() => setShow(s => duplicateVisual(s, visual.id))} onMove={d => setShow(s => moveSimpleVisual(s, visual.id, d))}
-      onRemove={() => setShow(s => ({ ...s, visuals: s.visuals!.filter(old => old.id !== visual.id) }))} /></>}
+      onRemove={() => setShow(s => ({ ...s, visuals: s.visuals!.filter(old => old.id !== visual.id) }))} />)}
     <ul aria-label="Order">{[...simpleVisuals(show)].reverse().map(v => <li key={v.id}><button onClick={() => setID(v.id)}>Select {v.name}</button></li>)}</ul>
     <output data-testid="document">{JSON.stringify(show)}</output></>;
 }
