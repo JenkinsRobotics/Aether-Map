@@ -5,7 +5,7 @@ Release tag: `v0.1.0-alpha.1`. This is a developer preview.
 ## Shared interface
 
 Aether Map renders the locked Aether app shell, `StandardAppShell` from Aether UI
-`0.2.0-alpha.287` (2026-11-11): header with search and the floating/docked
+`0.2.0-alpha.288` (2026-11-11): header with search and the floating/docked
 switch; Map's tool bar on top; the left tray (Comments, AI advisor, Version
 control, Files, item-tree toggle) under the Layers or Show tree; five object
 tabs on the right (Inspector holds the selected output's device and render,
