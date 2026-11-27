@@ -24,7 +24,7 @@ const value=()=>JSON.parse(screen.getByTestId('show').textContent!) as MapShow;
 const field=(name:string,value:string)=>{const input=screen.getByRole('textbox',{name});fireEvent.focus(input);fireEvent.change(input,{target:{value}});fireEvent.blur(input);};
 test('ordinary text controls take over source keys and Undo restores them in Simple properties',()=>{
  render(<Harness/>);fireEvent.click(screen.getByText('Source motion'));field('Text size keyframe time','0');field('Text size keyframe value','120');
- const section=screen.getByText('Source motion').closest('details')!;fireEvent.click(within(section).getByRole('button',{name:'Add keyframe'}));
+ const section=screen.getByText('Source motion').closest('section')!;fireEvent.click(within(section).getByRole('button',{name:'Add keyframe'}));
  expect(value().version).toBe(9);expect(visualSource(value(),value().visuals![0]).motion!.animation!.textSizePx![0].value).toBe(120);
  field('Size','60');expect(visualSource(value(),value().visuals![0]).text!.sizePx).toBe(60);expect(visualSource(value(),value().visuals![0]).motion).toBeUndefined();
  fireEvent.click(screen.getByRole('button',{name:'Undo test'}));expect(visualSource(value(),value().visuals![0]).motion!.animation!.textSizePx).toHaveLength(1);
@@ -46,7 +46,7 @@ test('actual output DOM uses evaluated text typography and imported media stays 
  expect(view.container.querySelector('img')?.getAttribute('src')).toBe('/media/image.png');expect(view.container.querySelector('.map-fill')).toBeNull();expect(view.container.querySelector('img')?.style.clipPath).toContain('100px');
 });
 test.each([true,false])('Simple=%s edits named held choices, normal control takeover and Undo',simple=>{
- render(<Harness simple={simple}/>);fireEvent.click(screen.getByText('Source motion'));const section=screen.getByText('Source motion').closest('details')!;
+ render(<Harness simple={simple}/>);fireEvent.click(screen.getByText('Source motion'));const section=screen.getByText('Source motion').closest('section')!;
  fireEvent.change(within(section).getByRole('combobox',{name:'Automated visual parameter'}),{target:{value:'source:choice:textAlign'}});
  const choice=within(section).getByRole('combobox',{name:'Text alignment keyframe value'});fireEvent.change(choice,{target:{value:'2'}});
  expect(within(section).getByRole('combobox',{name:'Text alignment keyframe curve'}).querySelectorAll('option')).toHaveLength(1);

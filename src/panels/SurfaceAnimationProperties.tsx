@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '@aether/ui';
+import { Button, InspectorSection } from '@aether/ui';
 import type { CueAction, Surface } from '../document';
 import { AnimationFields } from '../features/AnimationFields';
 import type { AnimatedProperty } from '../features/types';
@@ -14,9 +14,9 @@ export function SurfaceAnimationProperties({ surface, timeS, onSeek, onPatch, on
 }) {
   const [property, setProperty] = useState<AnimatedProperty>('opacity');
   return <fieldset className="map-asset-fields" disabled={surface.locked}>
-    <div className="map-section-label">Surface animation</div>
+    <InspectorSection title="Surface animation">
     <AnimationFields inspector surface={surface} timeS={timeS} property={property} onProperty={setProperty} onSeek={onSeek} onPatch={onPatch} />
     <div className="map-visual-actions">{(['show', 'hide', 'opacity'] as const).map(action => <Button key={action} onClick={() => onAddCue(surface.id, action)}>{action === 'opacity' ? 'Opacity 50%' : action === 'show' ? 'Show' : 'Hide'}</Button>)}</div>
     {surface.cues.map(cue => <div key={cue.id}><Button onClick={() => onSeek(cue.timeS)}>{describeCue(cue)}</Button><Button aria-label={`Remove surface key at ${cue.timeS}`} onClick={() => onRemoveCue(surface.id, cue.id)}>Remove key</Button></div>)}
-  </fieldset>;
+  </InspectorSection></fieldset>;
 }

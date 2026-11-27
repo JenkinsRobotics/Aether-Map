@@ -49,8 +49,7 @@ export function PropertiesPanel({
 }: PropertiesPanelProps) {
   if (!surface) {
     return (
-      <div className="map-properties">
-        <div className="map-section-label">Output</div>
+      <div className="map-properties"><InspectorSection title="Output">
         <FieldRow label="Projector" help="The resolution you are projecting at.">
           <div className="map-corner-fields">
             <NumberField
@@ -105,7 +104,7 @@ export function PropertiesPanel({
           title="Nothing selected"
           description="Select a surface to warp."
         />
-      </div>
+      </InspectorSection></div>
     );
   }
 

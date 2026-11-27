@@ -1,4 +1,4 @@
-import { AetherIcon, Button, ColorField, FieldRow, NumberField, SelectField, ParameterRow } from '@aether/ui';
+import { AetherIcon, Button, ColorField, FieldRow, NumberField, SelectField, ParameterRow, InspectorSection } from '@aether/ui';
 import type { MapShow, ShowOutput, SurfaceAppearance } from '../document';
 import { outputMappingLook, outputView, type OutputView } from '../output-view';
 
@@ -17,8 +17,7 @@ export function OutputViewProperties({ show, output, workspace, onChange }: {
         onChange={event => onChange({ view: event.target.value as ShowOutput['view'] })} />
     </FieldRow>
     <p className="map-hint" role="status">Showing: {view === 'mapping' ? 'Mapping grid' : 'Visualization'}{!output.view || output.view === 'workspace' ? ' · follows workspace' : ' · override'}</p>
-    {view === 'mapping' ? <section aria-label="Output mapping design">
-      <div className="map-section-label">Mapping design</div>
+    {view === 'mapping' ? <section aria-label="Output mapping design"><InspectorSection title="Mapping design">
       <FieldRow label="Pattern"><SelectField aria-label="Output mapping pattern" value={look.pattern}
         options={[{ value: 'checker', label: 'Checkerboard' }, { value: 'grid', label: 'Grid' }, { value: 'fill', label: 'Fill' }]}
         onChange={event => patchLook({ pattern: event.target.value as SurfaceAppearance['pattern'] })} /></FieldRow>
@@ -35,6 +34,6 @@ export function OutputViewProperties({ show, output, workspace, onChange }: {
       <Button disabled={!output.mappingLook} onClick={() => onChange({ mappingLook: undefined })}>
         <AetherIcon name="undo" /> Use show mapping design
       </Button>
-    </section> : <p className="map-hint">Projects the linked scene’s visuals and timing. Select a visual to edit its content.</p>}
+    </InspectorSection></section> : <p className="map-hint">Projects the linked scene’s visuals and timing. Select a visual to edit its content.</p>}
   </section>;
 }

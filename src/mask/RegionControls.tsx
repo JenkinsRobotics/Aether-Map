@@ -25,7 +25,7 @@ export function RegionControls({show,selectedID,selectedIDs,onEdit,onSelect}:{sh
       onEdit(()=>result.show);if(result.selected[0])onSelect(result.selected[0]);setError(result.selected.length?'':'The result is empty. Undo restores the surfaces.');
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   };
-  return <section className="map-properties" aria-label="Combine vector surfaces" aria-busy={busy}><div className="map-section-label">Combine vector surfaces</div>
+  return <section className="map-properties" aria-label="Combine vector surfaces" aria-busy={busy}>
     <p className="map-hint">Select surfaces in Layers. The backmost surface supplies the content; Subtract cuts the others from it. Undo restores all originals.</p>
     <div className="map-feature-buttons">{(['union','difference','intersection','xor','compound'] as const).map(op=><Button key={op} disabled={busy||ids.length<2} onClick={()=>run(op)}>{({union:'Union',difference:'Subtract front',intersection:'Intersect',xor:'Exclude overlap',compound:'Make compound'})[op]}</Button>)}</div>
     <FieldRow label="Curve tolerance"><NumberField aria-label="Surface Boolean tolerance" value={tolerance} min={.01} max={10} unit="px" onCommit={setTolerance}/></FieldRow>

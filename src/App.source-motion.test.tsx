@@ -22,7 +22,7 @@ test('Source motion reaches actual Simple/Performance/Advanced rendering and Und
  fireEvent.click(environmentButton('Advanced editor'));
  fireEvent.click(within(document.querySelector('.map-visual-panel-title') as HTMLElement).getByRole('button',{name:'Add layer'}));fireEvent.click(screen.getByRole('button',{name:'Solid color'}));
  rightTab('Properties');fireEvent.click(screen.getByText('Source motion'));
- field('Fill opacity keyframe time','0');field('Fill opacity keyframe value','25');fireEvent.click(within(screen.getByText('Source motion').closest('details')!).getByRole('button',{name:'Add keyframe'}));
+ field('Fill opacity keyframe time','0');field('Fill opacity keyframe value','25');fireEvent.click(within(screen.getByText('Source motion').closest('section')!).getByRole('button',{name:'Add keyframe'}));
  expect([...document.querySelectorAll<HTMLElement>('.map-fill')].some(node=>node.style.opacity==='0.25')).toBe(true);
  fireEvent.click(environmentButton('Performance'));const performance=screen.getByRole('dialog',{name:'Performance'});
  expect((within(performance).getByRole('slider',{name:'Fill opacity fader'}) as HTMLInputElement).value).toBe('25');
@@ -30,7 +30,7 @@ test('Source motion reaches actual Simple/Performance/Advanced rendering and Und
  fireEvent.click(within(performance).getByRole('button',{name:'Undo'}));expect((within(performance).getByRole('slider',{name:'Fill opacity fader'}) as HTMLInputElement).disabled).toBe(true);
  fireEvent.click(within(performance).getByRole('button',{name:'Close'}));
  rightTab('Properties');
- const section=screen.getByText('Source motion').closest('details');if(section&&!section.open)fireEvent.click(screen.getByText('Source motion'));
+ const toggle=screen.getByRole('button',{name:'Source motion'});if(toggle.getAttribute('aria-expanded')!=='true')fireEvent.click(toggle);
  expect(screen.getByRole('button',{name:'Select Fill opacity keyframe at 0s'})).toBeTruthy();
  fireEvent.click(environmentButton('Advanced editor'));
  rightTab('Properties');expect(screen.queryByText('Source motion')).toBeNull();

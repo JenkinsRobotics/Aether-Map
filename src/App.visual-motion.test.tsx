@@ -22,14 +22,14 @@ test('Simple curve edits reach Performance and Advanced, and Undo restores motio
  fireEvent.click(environmentButton('Advanced editor'));
  fireEvent.click(within(document.querySelector('.map-visual-panel-title') as HTMLElement).getByRole('button',{name:'Add layer'}));fireEvent.click(screen.getByRole('button',{name:'Solid color'}));
  rightTab('Materials and appearance');fireEvent.click(screen.getByText('Visual motion'));
- field('Opacity keyframe time','0');field('Opacity keyframe value','25');fireEvent.click(within(screen.getByText('Visual motion').closest('details')!).getByRole('button',{name:'Add keyframe'}));
+ field('Opacity keyframe time','0');field('Opacity keyframe value','25');fireEvent.click(within(screen.getByText('Visual motion').closest('section')!).getByRole('button',{name:'Add keyframe'}));
  fireEvent.click(environmentButton('Performance'));const performance=screen.getByRole('dialog',{name:'Performance'});
  expect((within(performance).getByRole('slider',{name:'Opacity fader'}) as HTMLInputElement).value).toBe('25');
  fireEvent.click(within(screen.getByRole('region',{name:'Opacity control'})).getByRole('button',{name:'Use manual control'}));
  fireEvent.click(within(performance).getByRole('button',{name:'Undo'}));expect((within(performance).getByRole('slider',{name:'Opacity fader'}) as HTMLInputElement).disabled).toBe(true);
  fireEvent.click(within(performance).getByRole('button',{name:'Close'}));
  rightTab('Materials and appearance');
- const section=screen.getByText('Visual motion').closest('details');if(section&&!section.open)fireEvent.click(screen.getByText('Visual motion'));
+ const toggle=screen.getByRole('button',{name:'Visual motion'});if(toggle.getAttribute('aria-expanded')!=='true')fireEvent.click(toggle);
  expect(screen.getByRole('button',{name:'Select Opacity keyframe at 0s'})).toBeTruthy();
  fireEvent.click(environmentButton('Advanced editor'));
  rightTab('Materials and appearance');expect(screen.queryByText('Visual motion')).toBeNull();

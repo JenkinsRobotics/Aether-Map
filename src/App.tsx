@@ -1591,6 +1591,9 @@ export default function App() {
       // Files: this show's Media pool | Drive.
       files={{ local: { label: "Media pool", icon: <AetherIcon name="collection-folder" />, content: filesPool },
         drive: <MapDrive documentID={file?.id ?? null} connection={documentConnection} />, onFiles: poolProps.onFiles }}
+      // The right tray's header: what its tabs are about (the shell falls back to the tab's title).
+      selection={(() => { const name = focus === "output" ? selectedOutput?.name : focus === "scene" ? scene?.name : (selectedVisual?.name ?? selectedPool?.name ?? selected?.name);
+        return name ? { name } : undefined; })()}
       objectTabs={{
         // Outputs: the projector or player the selected output drives, then
         // what makes the output (playback and the scene mix, baking, export).
